@@ -218,6 +218,13 @@ with app.app_context():
             db.create_all()
         except Exception as e:
             app.logger.warning(f"db.create_all failed: {e}")
+        # One-shot : supprime les lignes du cache Pennylane en base (abandonné
+        # au profit du cache mémoire) — no-op dès le premier démarrage.
+        try:
+            from app.integrations.pennylane import purger_caches_pennylane_obsoletes
+            purger_caches_pennylane_obsoletes()
+        except Exception as e:
+            app.logger.warning(f"Purge cache Pennylane au démarrage: {e}")
 
     # Bootstrap admin de secours : si AUCUN utilisateur dans la base (ex: base
     # Render expirée/recréée), on crée automatiquement un compte admin pour
@@ -623,6 +630,9 @@ def _plural(count, singular="", plural="s"):
 
 
 app.jinja_env.filters['plur'] = _plural
+
+from .route_common import fmt_paris as _fmt_paris  # noqa: E402
+app.jinja_env.filters['paris'] = _fmt_paris
 
 # --- Versionnement automatique des fichiers statiques ------------------------
 # Les gabarits écrivaient « ?v=3 » à la main. Deux défauts : la version n'était
@@ -1037,6 +1047,17 @@ try:
             except Exception as e:
                 app.logger.error(f"Digest Pennylane error: {e}")
 
+    def entretien_pennylane():
+        """Entretien mensuel : purge du cache DB obsolète + rétention pennylane_items."""
+        with app.app_context():
+            try:
+                from app.integrations.pennylane import (purger_caches_pennylane_obsoletes,
+                                                        purger_items_pennylane_anciens)
+                purger_caches_pennylane_obsoletes()
+                purger_items_pennylane_anciens()
+            except Exception as e:
+                app.logger.error(f"Entretien Pennylane error: {e}")
+
     # misfire_grace_time + coalesce : si l'instance dormait à l'heure prévue
     # (cas normal sur un hébergeur qui met le process en veille), le job est
     # rejoué UNE fois au réveil au lieu d'être silencieusement perdu.
@@ -1072,12 +1093,14 @@ try:
     scheduler.add_job(creer_rappels_echeances_job, 'cron', hour=8, minute=30)  # notifications in-app J et J+1
     scheduler.add_job(verifier_rappels_j1_job, 'cron', hour=9, minute=0)  # email J+1 rappels non lus
     scheduler.add_job(verifier_rappels_echeance_job, 'cron', hour=9, minute=15)  # email date échéance
-    scheduler.add_job(verifier_nouveaux_pennylane, 'cron', minute=0,
-                      misfire_grace_time=1800, coalesce=True)  # toutes les heures
+    scheduler.add_job(verifier_nouveaux_pennylane, 'cron', hour='*/4', minute=0,
+                      misfire_grace_time=1800, coalesce=True)  # toutes les 4 heures
     scheduler.add_job(envoyer_digest_pennylane_job, 'cron', minute=5,
                       misfire_grace_time=1800, coalesce=True)  # recapitulatif mail
     scheduler.add_job(synchroniser_tva_automatique, 'cron', minute=10,
                       misfire_grace_time=1800, coalesce=True)  # toutes les heures (:10)
+    scheduler.add_job(entretien_pennylane, 'cron', day=1, hour=4, minute=0,
+                      misfire_grace_time=GRACE, coalesce=True)  # purge mensuelle (rétention)
     scheduler.add_job(exporter_archives_astro_job, 'cron', hour=23, minute=55,
                       misfire_grace_time=GRACE, coalesce=True)  # archives ASTRO du soir
     # NE PAS démarrer ici : voir _orbit_demarrer_planificateur() plus bas.

@@ -149,7 +149,7 @@
                                         </div>
                                         {% if t.statut in ('terminee', 'terminée') and t.date_completion %}
                                         <div style="margin-top:4px;font-size:0.75rem;color:var(--text-tertiary);">
-                                            <i class="bi bi-check2-circle"></i> Terminée le {{ t.date_completion.strftime('%d/%m/%Y') }}
+                                            <i class="bi bi-check2-circle"></i> Terminée le {{ t.date_completion|paris('%d/%m/%Y') }}
                                         </div>
                                         {% endif %}
                                     </div>

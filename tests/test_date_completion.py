@@ -1,6 +1,8 @@
 """Date de complétion : enregistrée sur tous les chemins et visible dans l'UI."""
 from datetime import date
 
+from app.route_common import fmt_paris
+
 
 def _carte_liste(html, tid):
     """Extrait le bloc HTML de la carte portant cet identifiant de tâche."""
@@ -36,8 +38,8 @@ def test_changement_manuel_enregistre_et_affiche_la_date(flask_app, seed, admin_
         t = Tache.query.get(tid)
         assert t.statut == 'terminee'
         assert t.date_completion is not None
-        jour = t.date_completion.strftime('%d/%m/%Y')
-        complet = t.date_completion.strftime('%d/%m/%Y à %H:%M')
+        jour = fmt_paris(t.date_completion, '%d/%m/%Y')
+        complet = fmt_paris(t.date_completion)
 
     liste = admin_client.get('/taches').get_data(as_text=True)
     assert f'terminée le {jour}' in _carte_liste(liste, tid)
@@ -51,7 +53,7 @@ def test_reprise_efface_la_date(flask_app, seed, admin_client):
 
     admin_client.post(f'/changer_statut_tache/{tid}', data={'statut': 'terminee'})
     with flask_app.app_context():
-        jour = Tache.query.get(tid).date_completion.strftime('%d/%m/%Y')
+        jour = fmt_paris(Tache.query.get(tid).date_completion, '%d/%m/%Y')
 
     r = admin_client.post(f'/changer_statut_tache/{tid}', data={'statut': 'en_cours'})
     assert r.status_code == 302
@@ -75,7 +77,7 @@ def test_synchro_pennylane_affiche_la_date(flask_app, seed, admin_client):
         t = Tache.query.get(tid)
         assert t.statut == 'terminee'
         assert t.date_completion is not None
-        complet = t.date_completion.strftime('%d/%m/%Y à %H:%M')
+        complet = fmt_paris(t.date_completion)
 
     detail = admin_client.get(f'/vue_tache/{tid}').get_data(as_text=True)
     assert f'Terminée le {complet}' in detail

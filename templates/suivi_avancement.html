@@ -807,7 +807,9 @@ function renderTaches() {
             + '<td><small class="text-tertiary">' + escapeHtml(t.dossier || '-') + '</small></td>'
             + '<td><span class="task-priority priority-' + t.priorite + '" style="font-size:0.7rem;">' + t.priorite.charAt(0).toUpperCase() + t.priorite.slice(1) + '</span></td>'
             + '<td><span class="task-status status-' + t.statut + '">' + (t.statut === 'a_faire' ? 'À faire' : (t.statut === 'en_cours' ? 'En cours' : 'Terminée')) + '</span></td>'
-            + '<td>' + (late ? '<span style="color:var(--danger);font-weight:600;">' : '') + t.date_echeance_fr + (late ? ' <i class="bi bi-exclamation-triangle-fill"></i>' : '') + '</span>' + '</td>'
+            + '<td>' + (late ? '<span style="color:var(--danger);font-weight:600;">' : '') + t.date_echeance_fr + (late ? ' <i class="bi bi-exclamation-triangle-fill"></i>' : '') + '</span>'
+            + (t.statut === 'terminee' && t.date_completion_fr ? '<div style="font-size:.68rem;color:var(--text-tertiary);margin-top:2px;"><i class="bi bi-check2-circle"></i> terminée le ' + t.date_completion_fr + '</div>' : '')
+            + '</td>'
             + '<td><select class="select-premium select-sm" style="width:auto;font-size:0.7rem;padding:0.15rem;" onchange="changeStatut(' + t.id + ', this.value)">'
             + '<option value="a_faire"' + (t.statut === 'a_faire' ? ' selected' : '') + '>À faire</option>'
             + '<option value="en_cours"' + (t.statut === 'en_cours' ? ' selected' : '') + '>En cours</option>'

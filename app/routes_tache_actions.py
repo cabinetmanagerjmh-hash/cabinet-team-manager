@@ -5,7 +5,7 @@ from . import app, db
 from .models import User, Tache, Notification
 import os
 from datetime import datetime
-from .route_common import _tache_accessible
+from .route_common import _tache_accessible, fmt_paris
 
 @app.route('/changer_statut_tache/<int:tache_id>', methods=['POST'])
 @login_required
@@ -57,10 +57,14 @@ def changer_statut_tache(tache_id):
         team_manager = tache.dossier.equipe.manager
         cree_par_id = team_manager.id
     if cree_par_id and cree_par_id != current_user.id:
+        if nouveau_statut == 'terminee':
+            msg = f"{collab_nom} a terminé « {tache.titre} » le {fmt_paris(tache.date_completion)}"
+        else:
+            msg = f"{collab_nom} a changé le statut de \"{tache.titre}\" à \"{nouveau_statut.replace('_', ' ')}\""
         notif = Notification(
             user_id=cree_par_id,
             tache_id=tache.id,
-            message=f"{collab_nom} a changé le statut de \"{tache.titre}\" à \"{nouveau_statut.replace('_', ' ')}\"",
+            message=msg,
             type_notification='systeme'
         )
         db.session.add(notif)
@@ -122,7 +126,7 @@ def terminer_tache(tache_id):
         notif = Notification(
             user_id=cree_par_id,
             tache_id=tache.id,
-            message=f"{collab_nom} a terminé : {tache.titre}",
+            message=f"{collab_nom} a terminé « {tache.titre} » le {fmt_paris(tache.date_completion)}",
             type_notification='completion'
         )
         db.session.add(notif)

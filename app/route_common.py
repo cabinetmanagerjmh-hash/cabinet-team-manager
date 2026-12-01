@@ -6,7 +6,35 @@ from .models import User, Equipe, Dossier, Tache, Notification, CommentaireTache
 from sqlalchemy import or_
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+FUSEAU_PARIS = ZoneInfo('Europe/Paris')
+
+
+def vers_paris(valeur):
+    """datetime naïf stocké en UTC -> datetime aware Europe/Paris (None si vide)."""
+    if valeur is None:
+        return None
+    if valeur.tzinfo is None:
+        valeur = valeur.replace(tzinfo=timezone.utc)
+    return valeur.astimezone(FUSEAU_PARIS)
+
+
+def fmt_paris(valeur, fmt='%d/%m/%Y à %H:%M'):
+    """Formate un datetime stocké en UTC à l'heure de Paris (filtre Jinja `paris`)."""
+    converti = vers_paris(valeur)
+    return converti.strftime(fmt) if converti else ''
+
+
+def borne_utc(jour, fin=False):
+    """Minuit (ou 23:59:59.999999) heure de Paris d'un jour, exprimé en UTC naïf.
+
+    Sert à filtrer en base des colonnes stockées en UTC par jour calendaire de Paris.
+    """
+    heure = time(23, 59, 59, 999999) if fin else time(0, 0)
+    local = datetime.combine(jour, heure, tzinfo=FUSEAU_PARIS)
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 def prochaine_echeance_theorique(dossier, today):
     """Calcule la prochaine échéance TVA théorique pour les tâches pas encore générées."""

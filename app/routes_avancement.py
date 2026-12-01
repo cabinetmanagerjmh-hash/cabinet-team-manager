@@ -3,7 +3,7 @@ from flask import render_template, request, redirect, url_for, flash, jsonify, s
 from flask_login import login_required, current_user
 from . import app, db
 from .models import User, Equipe, Dossier, Tache, Notification, CommentaireTache
-from .route_common import membres_visibles_query, membre_visible
+from .route_common import membres_visibles_query, membre_visible, fmt_paris
 from datetime import date, datetime, timedelta
 
 @app.route('/taches/aujourdhui')
@@ -69,6 +69,9 @@ def api_avancement_membre(membre_id):
             'statut': t.statut,
             'date_echeance': t.date_echeance.strftime('%Y-%m-%d') if t.date_echeance else None,
             'date_echeance_fr': t.date_echeance.strftime('%d/%m/%Y') if t.date_echeance else '-',
+            'date_completion_fr': fmt_paris(t.date_completion) if (
+                t.statut in ('terminee', 'terminée') and t.date_completion) else None,
+            'date_prise_en_charge_fr': fmt_paris(t.date_prise_en_charge) if t.date_prise_en_charge else None,
             'en_retard': bool(t.est_en_retard()),
             'recurrente': bool(t.frequence_repetition),
         }
@@ -273,10 +276,14 @@ def suivi_changer_statut(tache_id):
         cree_par_id = tache.dossier.equipe.manager.id
     if cree_par_id and cree_par_id != current_user.id:
         collab_nom = f"{current_user.prenom} {current_user.nom}".strip()
+        if nouveau == 'terminee':
+            msg = f"{collab_nom} a terminé « {tache.titre} » le {fmt_paris(tache.date_completion)}"
+        else:
+            msg = f"{collab_nom} a changé le statut de \"{tache.titre}\" à \"{nouveau.replace('_', ' ')}\""
         notif = Notification(
             user_id=cree_par_id,
             tache_id=tache.id,
-            message=f"{collab_nom} a changé le statut de \"{tache.titre}\" à \"{nouveau.replace('_', ' ')}\"",
+            message=msg,
             type_notification='systeme'
         )
         db.session.add(notif)

@@ -28,7 +28,7 @@
 <!-- Filtres -->
 <div class="card-premium mb-3 animate-fade-in-up">
     <div class="card-body-premium py-2">
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap gap-2 mb-2">
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn active" data-filter="all">Toutes</button>
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn" data-filter="assignation">Assignations</button>
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn" data-filter="prise_en_charge">Prises en charge</button>
@@ -36,6 +36,16 @@
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn" data-filter="planification">Planifications</button>
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn" data-filter="pennylane">Synchro Pennylane</button>
             <button class="btn-premium btn-premium-secondary btn-sm filter-btn" data-filter="systeme">Commentaires</button>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 pt-2" style="border-top:1px solid var(--rule-faint, rgba(127,127,127,.18));">
+            <span class="text-tertiary small"><i class="bi bi-calendar-range me-1"></i>Période</span>
+            <input type="date" id="notifDu" class="input-premium" style="width:150px;" aria-label="Notifications depuis le">
+            <span class="text-tertiary small">→</span>
+            <input type="date" id="notifAu" class="input-premium" style="width:150px;" aria-label="Notifications jusqu'au">
+            <button class="btn-premium btn-premium-secondary btn-sm preset-btn" data-jours="0">Aujourd'hui</button>
+            <button class="btn-premium btn-premium-secondary btn-sm preset-btn" data-jours="7">7 jours</button>
+            <button class="btn-premium btn-premium-secondary btn-sm preset-btn" data-jours="30">30 jours</button>
+            <button class="btn-premium btn-premium-outline btn-sm" id="resetDates">Tout</button>
         </div>
     </div>
 </div>
@@ -50,7 +60,7 @@
 
 <div id="emptyState" style="display:none;" class="text-center py-5">
     <i class="bi bi-bell-slash" style="font-size:48px;color:var(--text-tertiary);"></i>
-    <p class="text-tertiary mt-3">Aucune notification.</p>
+    <p class="text-tertiary mt-3" id="emptyText">Aucune notification.</p>
 </div>
 {% endblock %}
 
@@ -60,9 +70,25 @@
 let allNotifs = [];
 let currentFilter = 'all';
 
-fetch('/api/notifications').then(r => r.json()).then(data => {
-    if (data.notifications) { allNotifs = data.notifications; updateCounts(); renderNotifs(); }
-});
+function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+}
+
+function charger() {
+    const p = new URLSearchParams();
+    const du = document.getElementById('notifDu').value;
+    const au = document.getElementById('notifAu').value;
+    if (du) p.set('du', du);
+    if (au) p.set('au', au);
+    const url = '/api/notifications' + (p.toString() ? '?' + p.toString() : '');
+    fetch(url).then(r => r.json()).then(data => {
+        allNotifs = data.notifications || [];
+        updateCounts();
+        renderNotifs();
+    });
+}
 
 function updateCounts() {
     document.getElementById('totalCount').textContent = allNotifs.length;
@@ -73,26 +99,42 @@ function updateCounts() {
 function getIcon(t) { return {assignation:'bi-envelope-paper',prise_en_charge:'bi-gear-wide',completion:'bi-check-circle',systeme:'bi-chat-dots',planification:'bi-calendar2-check',pennylane:'bi-arrow-repeat'}[t]||'bi-bell'; }
 function getBadge(t) { return {assignation:'badge-primary',prise_en_charge:'badge-success',completion:'badge-info',systeme:'badge-secondary',planification:'badge-warning',pennylane:'badge-tertiary'}[t]||'badge-secondary'; }
 
+function marquerLue(id) {
+    return fetch('/api/notifications/' + id + '/read', {method:'POST'})
+        .then(r => r.json())
+        .then(() => { const n = allNotifs.find(x => x.id === id); if (n) n.lu = true; updateCounts(); renderNotifs(); });
+}
+
 function renderNotifs() {
     const list = document.getElementById('notificationsList');
     const empty = document.getElementById('emptyState');
-    let filtered = currentFilter === 'all' ? allNotifs : allNotifs.filter(n => n.type === currentFilter);
-    if (filtered.length === 0) { list.style.display = 'none'; empty.style.display = 'block'; return; }
+    const filtered = currentFilter === 'all' ? allNotifs : allNotifs.filter(n => n.type === currentFilter);
+    if (filtered.length === 0) {
+        list.style.display = 'none';
+        empty.style.display = 'block';
+        document.getElementById('emptyText').textContent = document.getElementById('notifDu').value || document.getElementById('notifAu').value
+            ? 'Aucune notification sur cette période.' : 'Aucune notification.';
+        return;
+    }
     list.style.display = 'block'; empty.style.display = 'none';
     list.innerHTML = filtered.map(n => {
         const astro = (n.message || '').indexOf('ASTRO · ') === 0;
         const texte = astro ? n.message.slice(8) : n.message;
         const badgeAstro = astro ? '<span class="badge badge-primary me-2">ASTRO</span>' : '';
+        const lien = n.lien
+            ? `<a href="${n.lien}" class="small text-tertiary mt-1 d-inline-block" onclick="event.stopPropagation();">${n.type === 'pennylane' ? 'Ouvrir Pennylane' : 'Voir la tâche'} →</a>`
+            : '';
         return `
-        <div class="card-premium mb-2 notif-item ${n.lu?'':'border-start border-3 border-warning'}" data-id="${n.id}" onclick="${n.lu?'':'fetch(\'/api/notifications/'+n.id+'/read\',{method:\'POST\'}).then(()=>{location.reload()})'}">
+        <div class="card-premium mb-2 notif-item ${n.lu?'':'border-start border-3 border-warning'}" data-id="${n.id}">
             <div class="card-body-premium d-flex align-items-start gap-3 py-2">
                 <div class="flex-shrink-0"><i class="bi ${getIcon(n.type)}" style="font-size:20px;color:${n.lu?'var(--text-tertiary)':'var(--orange-primary)'};"></i></div>
                 <div class="flex-grow-1 min-w-0">
                     <div class="d-flex justify-content-between gap-2">
-                        <div>${badgeAstro}<span class="badge ${getBadge(n.type)} me-2">${n.type.replace('_',' ')}</span><span class="${n.lu?'':'fw-bold'}">${texte}</span></div>
-                        <small class="text-tertiary flex-shrink-0">${n.date}</small>
+                        <div>${badgeAstro}<span class="badge ${getBadge(n.type)} me-2">${escapeHtml(n.type.replace('_',' '))}</span><span class="${n.lu?'':'fw-bold'}">${escapeHtml(texte)}</span></div>
+                        <small class="text-tertiary flex-shrink-0">${escapeHtml(n.date)}</small>
                     </div>
-                    ${n.tache_id ? `<a href="/vue_tache/${n.tache_id}" class="small text-tertiary mt-1 d-inline-block">Voir la tâche →</a>` : ''}
+                    ${lien}
+                    ${n.lu ? '' : '<button class="btn-premium btn-premium-outline btn-sm mt-2" onclick="marquerLue(' + n.id + ')"><i class="bi bi-check2 me-1"></i>Marquer comme lu</button>'}
                 </div>
             </div>
         </div>`;
@@ -105,6 +147,29 @@ document.querySelectorAll('.filter-btn').forEach(b => b.addEventListener('click'
     currentFilter = this.dataset.filter; renderNotifs();
 }));
 
+function isoJour(d) {
+    const z = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
+document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', function() {
+    const jours = parseInt(this.dataset.jours, 10);
+    const fin = new Date();
+    const debut = new Date();
+    debut.setDate(fin.getDate() - jours);
+    document.getElementById('notifDu').value = isoJour(debut);
+    document.getElementById('notifAu').value = isoJour(fin);
+    charger();
+}));
+
+document.getElementById('notifDu').addEventListener('change', charger);
+document.getElementById('notifAu').addEventListener('change', charger);
+document.getElementById('resetDates').addEventListener('click', function() {
+    document.getElementById('notifDu').value = '';
+    document.getElementById('notifAu').value = '';
+    charger();
+});
+
 document.getElementById('markAllReadBtn').addEventListener('click', function() {
     this.disabled = true; this.innerHTML = '<span class="spinner-border spinner-sm me-1"></span>...';
     fetch('/api/notifications/mark-all-read', {method:'POST'}).then(r=>r.json()).then(res=>{
@@ -112,5 +177,7 @@ document.getElementById('markAllReadBtn').addEventListener('click', function() {
         this.innerHTML='<i class="bi bi-check-all me-1"></i>Tout marqué comme lu'; setTimeout(()=>{this.innerHTML='<i class="bi bi-check-all me-1"></i>Marquer tout comme lu';this.disabled=false;},2000);
     });
 });
+
+charger();
 </script>
 {% endblock %}

@@ -460,9 +460,10 @@ def pennylane_page():
             pl_last_sync = None
 
     # --- Auto-vérification des NOUVEAUX documents à l'ouverture de la page ---
-    # Render free met l'app en veille après ~15 min : le cron horaire APScheduler
+    # Render free met l'app en veille après ~15 min : le cron APScheduler
     # ne tourne presque jamais. On relance donc la détection (notifications +
-    # emails) à chaque ouverture de /pennylane, au plus 1 fois toutes les 15 min.
+    # emails) à chaque ouverture de /pennylane, au plus 1 fois par heure
+    # (quota réseau Neon : la vérification relit tous les dossiers connectés).
     pl_auto_check = None
     # Auto-vérification globale réservée aux admins/managers (un membre n'y a pas accès)
     if not app.config.get('TESTING') and not read_only:
@@ -480,7 +481,7 @@ def pennylane_page():
                     _last = 0.0
             # Un « running » laissé par un process tué ne doit pas geler la
             # détection : allchk_running() écarte les verrous périmés.
-            if not allchk_running(etat=_st) and (_time.time() - _last) > 900:
+            if not allchk_running(etat=_st) and (_time.time() - _last) > 3600:
                 _res = check_all_dossiers_async()
                 if _res.get('launched'):
                     pl_auto_check = 'Vérification automatique des nouveaux documents lancée.'

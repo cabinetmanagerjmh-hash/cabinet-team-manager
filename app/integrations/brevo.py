@@ -596,9 +596,11 @@ def send_pennylane_digest_email_brevo(user, par_dossier, creneau: str) -> bool:
 
     labels = {'facture_vente': 'Vente', 'facture_achat': 'Achat', 'transaction': 'Banque'}
     total = sum(len(items) for _, items in par_dossier)
+    from app.integrations.pennylane import _resume_pennylane  # import tardif : pennylane importe brevo
     rows = []
     for dossier, items in par_dossier:
-        lignes = []
+        resume = _resume_pennylane([{'type': it.item_type, 'date': it.date_item} for it in items])
+        lignes = [f"<strong>{escape(resume)}</strong>"] if resume else []
         for it in items[:8]:
             montant = (f"{it.montant:,.2f}".replace(',', ' ') + ' €') if it.montant is not None else '—'
             lignes.append(

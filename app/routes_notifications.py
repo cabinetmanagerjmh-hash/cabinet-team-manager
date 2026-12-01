@@ -36,17 +36,40 @@ def get_mail_config():
 @app.route('/api/notifications')
 @login_required
 def api_notifications():
-    """Liste des notifications de l'utilisateur connecté."""
-    notifs = Notification.query.filter_by(user_id=current_user.id).order_by(Notification.date_envoi.desc()).limit(50).all()
+    """Notifications de l'utilisateur, filtrables par jour (heures de Paris).
+
+    Paramètres optionnels : `du` et `au` (format AAAA-MM-JJ, inclus).
+    Sans filtre, on renvoie les 50 dernières ; avec filtre, jusqu'à 300.
+    """
+    from .route_common import borne_utc, fmt_paris
+
+    def _jour(nom):
+        try:
+            return datetime.strptime(request.args.get(nom, '').strip(), '%Y-%m-%d').date()
+        except ValueError:
+            return None
+
+    d_debut, d_fin = _jour('du'), _jour('au')
+    requete = Notification.query.filter_by(user_id=current_user.id)
+    if d_debut:
+        requete = requete.filter(Notification.date_envoi >= borne_utc(d_debut))
+    if d_fin:
+        requete = requete.filter(Notification.date_envoi <= borne_utc(d_fin, fin=True))
+    limite = 300 if (d_debut or d_fin) else 50
+    notifs = requete.order_by(Notification.date_envoi.desc()).limit(limite).all()
     return jsonify({
         'ok': True,
+        'du': d_debut.isoformat() if d_debut else None,
+        'au': d_fin.isoformat() if d_fin else None,
         'notifications': [{
             'id': n.id,
             'type': n.type_notification or 'info',
             'message': n.message,
             'lu': n.lu,
-            'date': n.date_envoi.strftime('%d/%m/%Y %H:%M') if n.date_envoi else '',
+            'date': fmt_paris(n.date_envoi, '%d/%m/%Y %H:%M'),
             'tache_id': n.tache_id,
+            'lien': ('/pennylane' if n.type_notification == 'pennylane'
+                     else (f'/vue_tache/{n.tache_id}' if n.tache_id else None)),
         } for n in notifs]
     })
 

@@ -19,7 +19,8 @@ def settings():
     if current_user.role != 'admin':
         return redirect(url_for('profil'))
     from app.models import AppSetting
-    lignes = {s.cle: (s.valeur or '') for s in AppSetting.query.all()}
+    lignes = {s.cle: (s.valeur or '') for s in AppSetting.query.filter(
+        ~AppSetting.cle.like('PL_CACHE_V2_%')).all()}
     valeurs = {cle: val for cle, val in lignes.items() if cle not in _CLES_SECRETES}
     # Une clé est « enregistrée » si elle est en base OU en variable d'environnement (Render).
     secrets_enregistres = {
@@ -46,7 +47,7 @@ def api_settings():
     if request.method == 'GET':
         return jsonify({'ok': True, 'settings': [
             {'cle': s.cle, 'valeur': ('••••••••' if s.masque else (s.valeur or '')), 'masque': bool(s.masque)}
-            for s in AppSetting.query.all()
+            for s in AppSetting.query.filter(~AppSetting.cle.like('PL_CACHE_V2_%')).all()
         ]})
     data = request.get_json(silent=True) or {}
     cle = (data.get('cle') or '').strip()

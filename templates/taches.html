@@ -253,7 +253,7 @@ function orbitChips() {
                 <span class="task-meta-item task-meta-plan" title="Date de traitement planifiée"><i class="bi bi-calendar2-check"></i>planifié {{ t.date_planifiee.strftime('%d/%m') }}</span>
                 {% endif %}
                 {% if t.statut in ('terminee', 'terminée') and t.date_completion %}
-                <span class="task-meta-item task-meta-done" title="Terminée le {{ t.date_completion.strftime('%d/%m/%Y à %H:%M') }}"><i class="bi bi-check2-circle"></i>terminée le {{ t.date_completion.strftime('%d/%m/%Y') }}</span>
+                <span class="task-meta-item task-meta-done" title="Terminée le {{ t.date_completion|paris }}"><i class="bi bi-check2-circle"></i>terminée le {{ t.date_completion|paris('%d/%m/%Y') }}</span>
                 {% endif %}
                 {% if (nb_commentaires or {}).get(t.id, 0) %}
                 <span class="task-meta-item task-meta-cmt" title="{{ (nb_commentaires or {}).get(t.id) }} commentaire{{ 's' if (nb_commentaires or {}).get(t.id) > 1 }}"><i class="bi bi-chat-left-text"></i>{{ (nb_commentaires or {}).get(t.id) }}</span>

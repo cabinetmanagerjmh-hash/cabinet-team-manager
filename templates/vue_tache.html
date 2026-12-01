@@ -13,7 +13,7 @@
                             <i class="bi bi-person me-1"></i>{{ tache.assigne.prenom }} {{ tache.assigne.nom }}
                             {% if tache.createur and tache.cree_par != tache.assigne_a %} • <i class="bi bi-person-badge me-1"></i>Assignée par {{ tache.createur.prenom }} {{ tache.createur.nom }}{% endif %}
                             {% if tache.date_echeance %} • <i class="bi bi-calendar3 me-1"></i>{{ tache.date_echeance.strftime('%d/%m/%Y') }}{% endif %}
-                            {% if tache.statut in ('terminee', 'terminée') and tache.date_completion %} • <i class="bi bi-check2-circle me-1"></i>Terminée le {{ tache.date_completion.strftime('%d/%m/%Y à %H:%M') }}{% endif %}
+                            {% if tache.statut in ('terminee', 'terminée') and tache.date_completion %} • <i class="bi bi-check2-circle me-1"></i>Terminée le {{ tache.date_completion|paris }}{% endif %}
                             {% if tache.date_planifiee %} • <i class="bi bi-calendar2-check me-1"></i>Planifié le {{ tache.date_planifiee.strftime('%d/%m/%Y') }}{% endif %}
                         </p>
                     </div>

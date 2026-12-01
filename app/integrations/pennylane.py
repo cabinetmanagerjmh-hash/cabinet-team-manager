@@ -13,89 +13,96 @@ import logging
 import time
 import threading
 import json as _json
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Cache DB partagé (TTL 5 min) — Render tourne avec plusieurs workers : un
-# cache mémoire serait vide 3 fois sur 4. On stocke le résultat JSON sérialisé
-# dans AppSetting (partagé par tous les workers) + stale-while-revalidate :
-# la page est servie IMMÉDIATEMENT depuis le cache, l'API est rafraîchie en
-# arrière-plan quand le cache expire.
+# Cache mémoire uniquement (TTL 15 min) + stale-while-revalidate.
+# L'ancien cache en base (PL_CACHE_V2_* dans app_settings) a été SUPPRIMÉ :
+# chaque passage relisait puis réécrivait ~130 Ko de JSON par dossier, ce qui
+# a fait exploser le quota de transfert réseau Neon (alerte 4,1 Go / 5 Go).
+# Render tourne avec 1 worker gthread (8 threads) : un cache mémoire unique est
+# partagé par toutes les requêtes. Après un redémarrage, la première visite
+# reconstruit le cache normalement.
 # ---------------------------------------------------------------------------
-_CACHE_TTL = 300     # secondes
+_CACHE_TTL = 900     # secondes
+_MEM_MAX = 150       # garde-fou mémoire (~150 dossiers × 130 Ko ≈ 20 Mo)
 _BG_REFRESH = set()  # dossiers en cours de rafraîchissement arrière-plan
-_MEM = {}            # mini cache mémoire par worker (évite re-désérialiser)
-
-
-def _cache_key(dossier_id):
-    # V2 : change de préfixe pour ABANDONNER le cache empoisonné par l'ancien
-    # code (montants vides, listes non filtrées) dès le déploiement du fix.
-    return f'PL_CACHE_V2_{dossier_id}'
+_MEM = {}            # cache mémoire par worker
 
 
 def _cache_load(dossier_id):
     """Renvoie (result_dict, is_fresh) ou (None, False)."""
-    if dossier_id in _MEM:
-        ts, res = _MEM[dossier_id]
-        return res, (time.time() - ts <= _CACHE_TTL)
-    from app.models import AppSetting
-    import json as _json
-    try:
-        s = AppSetting.query.filter_by(cle=_cache_key(dossier_id)).first()
-        if not s or not s.valeur:
-            return None, False
-        payload = _json.loads(s.valeur)
-        res = payload.get('data')
-        if not isinstance(res, dict):
-            return None, False
-        fresh = (time.time() - payload.get('ts', 0)) <= _CACHE_TTL
-        _MEM[dossier_id] = (payload.get('ts', 0), res)
-        return res, fresh
-    except Exception as e:
-        logger.warning(f'cache load {dossier_id}: {e}')
+    item = _MEM.get(dossier_id)
+    if not item:
         return None, False
+    ts, res = item
+    return res, (time.time() - ts <= _CACHE_TTL)
 
 
 def _cache_save(dossier_id, res):
-    from app import db
-    from app.models import AppSetting
-    import json as _json
-    try:
-        payload = _json.dumps({'ts': time.time(), 'data': res}, ensure_ascii=False, separators=(',', ':'), default=str)
-        s = AppSetting.query.filter_by(cle=_cache_key(dossier_id)).first()
-        if not s:
-            s = AppSetting(cle=_cache_key(dossier_id), valeur=payload, type_valeur='json', service='pennylane')
-            db.session.add(s)
-        else:
-            s.valeur = payload
-        db.session.commit()
-        _MEM[dossier_id] = (time.time(), res)
-    except Exception as e:
-        logger.warning(f'cache save {dossier_id}: {e}')
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
+    if dossier_id not in _MEM and len(_MEM) >= _MEM_MAX:
+        _MEM.clear()
+    _MEM[dossier_id] = (time.time(), res)
 
 
 def invalidate_dossier_cache(dossier_id):
     """Force le rechargement API au prochain accès (ex: après action utilisateur)."""
     _MEM.pop(dossier_id, None)
+
+
+def purger_caches_pennylane_obsoletes() -> int:
+    """Supprime les lignes PL_CACHE_V2_* héritées du cache DB abandonné.
+
+    Idempotent : appelée au démarrage, c'est un no-op après le premier passage.
+    """
     from app import db
     from app.models import AppSetting
     try:
-        s = AppSetting.query.filter_by(cle=_cache_key(dossier_id)).first()
-        if s:
-            db.session.delete(s)
+        n = AppSetting.query.filter(AppSetting.cle.like('PL_CACHE_V2_%')).delete(
+            synchronize_session=False)
+        if n:
             db.session.commit()
+            logger.info(f'cache Pennylane: {n} ligne(s) DB obsolète(s) supprimée(s)')
+        return n or 0
     except Exception as e:
-        logger.warning(f'cache invalidate {dossier_id}: {e}')
+        logger.warning(f'purge cache Pennylane: {e}')
         try:
             db.session.rollback()
         except Exception:
             pass
+        return 0
+
+
+def purger_items_pennylane_anciens(mois: int = 13) -> int:
+    """Purge les éléments Pennylane traités depuis plus de `mois` mois (quota DB).
+
+    Sans risque de re-notification : un item réintroduit par l'API est réinséré
+    avec le statut 'traite' (déjà traité côté Pennylane) et digest_envoye=True,
+    il n'entre donc jamais dans la liste des « nouveaux ».
+    """
+    from app import db
+    from app.models import PennylaneItem
+    seuil = (date.today() - timedelta(days=30 * mois)).isoformat()
+    try:
+        n = PennylaneItem.query.filter(
+            PennylaneItem.statut == 'traite',
+            PennylaneItem.digest_envoye.is_(True),
+            PennylaneItem.date_item != '',
+            PennylaneItem.date_item < seuil,
+        ).delete(synchronize_session=False)
+        if n:
+            db.session.commit()
+            logger.info(f'pennylane_items: {n} élément(s) traité(s) > {mois} mois purgé(s)')
+        return n or 0
+    except Exception as e:
+        logger.warning(f'purge pennylane_items: {e}')
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return 0
 
 
 def _refresh_in_background(dossier_id):
@@ -123,11 +130,11 @@ def _refresh_in_background(dossier_id):
 
 # ---------------------------------------------------------------------------
 # Vérification GLOBALE des nouveaux documents (bouton « Vérifier maintenant »
-# + auto au chargement de /pennylane + cron horaire).
+# + auto au chargement de /pennylane + cron toutes les 4 h).
 # Sur Render free, l'instance se met en veille après ~15 min d'inactivité :
 # le cron APScheduler ne tourne donc presque jamais. Pour que les notifications
 # partent sans attendre, on déclenche la vérification dès l'ouverture de la
-# page Pennylane (au plus 1 fois / 15 min) et via un bouton manuel.
+# page Pennylane (au plus 1 fois / heure) et via un bouton manuel.
 # ---------------------------------------------------------------------------
 _ALLCHK_LOCK = threading.Lock()
 _ALLCHK_RUNNING = False
@@ -945,11 +952,78 @@ def _detecter_nouveaux_items(dossier, invs, sinvs, txs) -> list:
     return nouveaux
 
 
+def _jour_fr_pennylane(valeur) -> str:
+    """'2026-11-01' (ou ISO daté) -> '01/11/2026' ; '' si non reconnu."""
+    v = str(valeur or '').strip()[:10]
+    if len(v) == 10 and v[4] == '-' and v[7] == '-':
+        return f"{v[8:10]}/{v[5:7]}/{v[0:4]}"
+    return ''
+
+
+def _intervalle_pennylane(nouveaux: list) -> str:
+    """'du 01/11/2026 au 30/11/2026' (ou 'du 01/11/2026') sur les items notifiés."""
+    isos = sorted({str(n.get('date') or '').strip()[:10] for n in nouveaux
+                   if _jour_fr_pennylane(n.get('date'))})
+    if not isos:
+        return ''
+    debut, fin = _jour_fr_pennylane(isos[0]), _jour_fr_pennylane(isos[-1])
+    return f"du {debut}" if debut == fin else f"du {debut} au {fin}"
+
+
+def _resume_pennylane(nouveaux: list) -> str:
+    """Résumé lisible : achats/ventes en tête, puis transactions, puis intervalle de dates."""
+    compteur = {'facture_vente': 0, 'facture_achat': 0, 'transaction': 0}
+    for n in nouveaux:
+        if n.get('type') in compteur:
+            compteur[n['type']] += 1
+
+    def _n(nb, mot):
+        return f"{nb} {mot}{'s' if nb > 1 else ''}"
+
+    morceaux = []
+    docs = []
+    if compteur['facture_vente']:
+        docs.append(_n(compteur['facture_vente'], 'vente'))
+    if compteur['facture_achat']:
+        docs.append(_n(compteur['facture_achat'], 'achat'))
+    if docs:
+        morceaux.append(', '.join(docs) + ' à traiter')
+    if compteur['transaction']:
+        nb = compteur['transaction']
+        morceaux.append(_n(nb, 'transaction') + (' ajoutée' if nb == 1 else ' ajoutées'))
+    if not morceaux:
+        morceaux.append(_n(len(nouveaux), 'élément') + ' à traiter')
+    intervalle = _intervalle_pennylane(nouveaux)
+    if intervalle:
+        morceaux.append(intervalle)
+    return ' · '.join(morceaux)
+
+
+MAX_NOTIF_TRANSACTIONS_PAR_JOUR = 2  # anti-spam : la synchro tourne toutes les heures
+
+
+def _notifs_transactions_du_jour(uid) -> int:
+    """Notifications Pennylane « transactions » déjà envoyées aujourd'hui (jour de Paris)."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    from app.models import Notification
+    from app.route_common import borne_utc
+    debut = borne_utc(_dt.now(ZoneInfo('Europe/Paris')).date())
+    return Notification.query.filter(
+        Notification.user_id == uid,
+        Notification.type_notification == 'pennylane',
+        Notification.message.contains('transaction'),
+        Notification.date_envoi >= debut,
+    ).count()
+
+
 def _notifier_nouveaux_items(dossier, nouveaux: list):
     """Notifie manager + collaborateur du dossier : notification in-app + EMAIL.
 
     L'email (Brevo) est un bonus : s'il échoue, la notification in-app reste
     créée et le flux de synchronisation n'est jamais interrompu.
+    Les achats/ventes notifient toujours ; les transactions sont plafonnées à
+    MAX_NOTIF_TRANSACTIONS_PAR_JOUR notifications par destinataire et par jour.
     """
     if not nouveaux:
         return
@@ -961,18 +1035,19 @@ def _notifier_nouveaux_items(dossier, nouveaux: list):
     destinataires = set()
     if manager: destinataires.add(manager.id)
     if collab: destinataires.add(collab.id)
+    docs = [n for n in nouveaux if n['type'] in ('facture_vente', 'facture_achat')]
+    txs = [n for n in nouveaux if n['type'] == 'transaction']
     try:
-        n_ventes = sum(1 for n in nouveaux if n['type'] == 'facture_vente')
-        n_achats = sum(1 for n in nouveaux if n['type'] == 'facture_achat')
-        n_tx = sum(1 for n in nouveaux if n['type'] == 'transaction')
-        parts = []
-        if n_ventes: parts.append(f"{n_ventes} vente(s)")
-        if n_achats: parts.append(f"{n_achats} achat(s)")
-        if n_tx: parts.append(f"{n_tx} transaction(s)")
-        resume = ' + '.join(parts)
         for uid in destinataires:
-            n = Notification(user_id=uid, message=f"🆕 Pennylane — {dossier.numero_dossier} : {resume} nouveau(x) à traiter", type_notification='pennylane')
-            db.session.add(n)
+            quota_tx = _notifs_transactions_du_jour(uid) < MAX_NOTIF_TRANSACTIONS_PAR_JOUR
+            lot = docs + (txs if quota_tx else [])
+            if not lot:
+                continue
+            resume = _resume_pennylane(lot)
+            db.session.add(Notification(
+                user_id=uid,
+                message=f"Pennylane — {dossier.numero_dossier} : {resume}",
+                type_notification='pennylane'))
         db.session.commit()
     except Exception as e:
         db.session.rollback()
@@ -1261,7 +1336,7 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
             t['statut_traitement'], t['ajout_date'] = _stt('transaction', t['id'], t['statut_fr'])
             t['nouveau'] = t['statut_traitement'] == 'a_traiter'
 
-        # Mise en cache du résultat (partagé entre workers)
+        # Mise en cache mémoire (TTL 15 min, partagé par les threads du worker)
         # NB: token a été réassigné plus haut, il n'est jamais None ici -> cache inconditionnel
         _cache_save(dossier.id, result)
     except Exception as e:

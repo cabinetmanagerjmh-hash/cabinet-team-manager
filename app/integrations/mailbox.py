@@ -20,6 +20,7 @@ import logging
 import os
 import re
 from email.header import decode_header
+from email.policy import default as _email_policy
 from typing import Any, Dict, List, Optional
 
 from app import app, db
@@ -154,7 +155,7 @@ class MailboxClient:
                     
                     # Parse with policy for better handling
                     try:
-                        mail = email.message_from_bytes(raw, policy=default)
+                        mail = email.message_from_bytes(raw, policy=_email_policy)
                     except Exception:
                         mail = email.message_from_bytes(raw)
 

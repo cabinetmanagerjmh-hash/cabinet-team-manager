@@ -74,3 +74,6 @@ _ui/
 
 # Scripts QA locaux (tests bout-en-bout, captures)
 qa/
+
+# Récapitulatifs internes (peuvent contenir des identifiants : jamais versionnés)
+RECAP_*.md

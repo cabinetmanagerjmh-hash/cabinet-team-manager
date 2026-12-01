@@ -831,6 +831,8 @@ try:
                     user = User.query.get(uid)
                     if not user or not user.email:
                         continue
+                    if not user.mail_actif('taches'):
+                        continue
                     try:
                         if send_daily_digest_email(user, user_tasks, date_str):
                             sent += 1

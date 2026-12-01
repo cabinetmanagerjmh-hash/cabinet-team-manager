@@ -4,7 +4,7 @@ Fiches rangées par catégories gérées depuis l'application (pas de catégorie
 figée dans le code). La catégorie « Client » est créée au premier démarrage.
 Alimente la popup « destinataire sans email » du suivi nouveaux dossiers.
 """
-from flask import (render_template, request, redirect, url_for, flash, jsonify)
+from flask import (render_template, request, redirect, url_for, flash, jsonify, abort)
 from flask_login import login_required, current_user
 
 from . import app, db

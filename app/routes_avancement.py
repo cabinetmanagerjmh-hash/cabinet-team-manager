@@ -290,7 +290,7 @@ def suivi_changer_statut(tache_id):
         db.session.commit()
         # Email au créateur (manager) : TOUJOURS (quelle que soit la priorité).
         dest_user = User.query.get(cree_par_id)
-        if dest_user and dest_user.email:
+        if dest_user and dest_user.email and dest_user.mail_actif('taches'):
             try:
                 from app.integrations.brevo import send_email_via_brevo_api
                 sujet = f"Changement de statut : {tache.titre}"

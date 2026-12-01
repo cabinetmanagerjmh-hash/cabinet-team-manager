@@ -302,6 +302,8 @@ def send_task_assigned_email_brevo(tache, assignee_id: int) -> bool:
     user = User.query.get(assignee_id)
     if not user or not user.email:
         return False
+    if not user.mail_actif('taches'):
+        return False
 
     createur = tache.createur if tache.cree_par else None
     createur_nom = createur.nom_complet() if createur else None
@@ -342,6 +344,8 @@ def send_tache_creee_manager_email_brevo(tache, manager_id: int, auteur: str) ->
     manager = User.query.get(manager_id)
     if not manager or not manager.email:
         return False
+    if not manager.mail_actif('taches'):
+        return False
 
     assigne = User.query.get(tache.assigne_a) if tache.assigne_a else None
     if assigne and assigne.id == manager.id:
@@ -381,6 +385,8 @@ def send_tache_creee_manager_email_brevo(tache, manager_id: int, auteur: str) ->
 def send_tache_planifiee_email_brevo(tache, dest_user, assigne_nom: str, date_fr: str) -> bool:
     """Email à l'assigneur quand l'assigné planifie une date de traitement."""
     if not dest_user or not dest_user.email:
+        return False
+    if not dest_user.mail_actif('taches'):
         return False
 
     subject = f"Traitement planifié le {date_fr} : {tache.titre}"

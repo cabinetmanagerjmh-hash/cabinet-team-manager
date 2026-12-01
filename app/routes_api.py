@@ -97,6 +97,28 @@ def api_llm_models():
     return jsonify({'ok': True, 'models': modeles, 'source': source})
 
 
+@app.route('/api/mes-prefs-notifications', methods=['GET', 'POST'])
+@login_required
+def api_mes_prefs_notifications():
+    """Réglages mail personnels du compte connecté (tous les rôles).
+
+    GET : état effectif des deux catégories. POST : {categorie, actif}
+    — la préférence est stockée par compte et prime sur le défaut du rôle.
+    """
+    from app.models import CATEGORIES_MAIL
+    if request.method == 'GET':
+        return jsonify({'ok': True, 'prefs': {c: current_user.mail_actif(c) for c in CATEGORIES_MAIL}})
+    data = request.get_json(silent=True) or {}
+    categorie = (data.get('categorie') or '').strip()
+    if categorie not in CATEGORIES_MAIL:
+        return jsonify({'ok': False, 'message': 'Catégorie inconnue.'}), 400
+    if not isinstance(data.get('actif'), bool):
+        return jsonify({'ok': False, 'message': 'Valeur « actif » attendue (true/false).'}), 400
+    current_user.definir_pref_mail(categorie, data['actif'])
+    db.session.commit()
+    return jsonify({'ok': True, 'prefs': {c: current_user.mail_actif(c) for c in CATEGORIES_MAIL}})
+
+
 @app.route('/api/test/mail', methods=['POST'])
 @login_required
 def api_test_mail():
@@ -179,7 +201,9 @@ def notifier_tache(tache_id):
         from app.integrations.brevo import send_task_assigned_email_brevo
         email_ok = send_task_assigned_email_brevo(tache, tache.assigne_a)
         if not email_ok:
-            email_err = 'envoi Brevo refusé (clé ou destinataire ?)'
+            email_err = ('destinataire a désactivé les e-mails de tâches'
+                         if not assigne.mail_actif('taches')
+                         else 'envoi Brevo refusé (clé ou destinataire ?)')
     except Exception as e:
         email_err = str(e)
 

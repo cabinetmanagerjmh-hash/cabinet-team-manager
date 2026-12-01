@@ -543,8 +543,14 @@ def get_last_sync() -> dict:
 _last_alert = {'ts': 0.0, 'msg': ''}
 
 
+# Alertes de panne système (synchro TVA en échec, session morte) : destinataires
+# fixes — le développeur uniquement, pas « tous les admins », et jamais filtrées
+# par les préférences du compte : une panne doit toujours remonter.
+ALERTES_DEV_EMAILS = ('jlassiaziz418@gmail.com', 'mohamed-aziz.jlassi@cabinet-jmh.com')
+
+
 def _alerter_session(message: str):
-    """Alerte email des admins si la synchro échoue (session expirée, réseau...).
+    """Alerte email des pannes de synchro, au développeur uniquement.
     Max 1 alerte / 6 h par message identique pour éviter le spam."""
     import time as _time
     try:
@@ -552,13 +558,10 @@ def _alerter_session(message: str):
         if _last_alert['msg'] == message and now - _last_alert['ts'] < 6 * 3600:
             return
         _last_alert.update(ts=now, msg=message)
-        from app.models import User
         from app.integrations.brevo import send_email_via_brevo_api
-        for u in User.query.filter_by(role='admin').all():
-            if not u.email:
-                continue
+        for dest in ALERTES_DEV_EMAILS:
             send_email_via_brevo_api(
-                u.email,
+                dest,
                 '⚠️ Pennylane TVA — synchro en échec',
                 "La synchro automatique des statuts TVA Pennylane a rencontré un problème :\n\n"
                 f"{message}\n\n"

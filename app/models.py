@@ -3,7 +3,11 @@ from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from app import db
 from sqlalchemy.orm import deferred
+import json
 import os
+
+# Catégories de notifications e-mail réglables par compte (« Mes notifications »).
+CATEGORIES_MAIL = ('pennylane', 'taches')
 
 class User(UserMixin, db.Model):
     __tablename__ = 'users'
@@ -30,6 +34,10 @@ class User(UserMixin, db.Model):
     actif = db.Column(db.Boolean, default=True)
     date_arrivee = db.Column(db.Date, default=date.today)
     date_creation = db.Column(db.DateTime, default=datetime.utcnow)
+    # Préférences de notifications par email, JSON : {"pennylane": bool, "taches": bool}.
+    # NULL = défauts par rôle : un ADMIN n'est pas notifié du flux quotidien
+    # (documents/transactions Pennylane, récap de tâches) ; manager/membre oui.
+    prefs_notifications = db.Column(db.Text, nullable=True)
 
     dossiers_assignes = db.relationship('Dossier', foreign_keys='Dossier.collaborateur_id', backref='collaborateur', lazy='dynamic')
     taches_assignees = db.relationship('Tache', foreign_keys='Tache.assigne_a', backref='assigne', lazy='dynamic')
@@ -46,6 +54,35 @@ class User(UserMixin, db.Model):
 
     def nom_complet(self):
         return f"{self.prenom} {self.nom}"
+
+    def mail_actif(self, categorie: str) -> bool:
+        """L'utilisateur veut-il recevoir les emails de cette catégorie ?
+
+        Catégories : 'pennylane' (nouveaux documents/transactions, récapitulatif,
+        alertes de synchro) et 'taches' (assignation, rappels, récap quotidien).
+        Sans préférence enregistrée, les admins sont exclus du flux quotidien ;
+        managers et membres reçoivent tout (comportement historique).
+        """
+        prefs = {}
+        if self.prefs_notifications:
+            try:
+                prefs = json.loads(self.prefs_notifications) or {}
+            except (ValueError, TypeError):
+                prefs = {}
+        if categorie in prefs:
+            return bool(prefs[categorie])
+        return (self.role or 'membre') != 'admin'
+
+    def definir_pref_mail(self, categorie: str, actif: bool):
+        """Enregistre explicitement une préférence (les autres catégories sont conservées)."""
+        prefs = {}
+        if self.prefs_notifications:
+            try:
+                prefs = json.loads(self.prefs_notifications) or {}
+            except (ValueError, TypeError):
+                prefs = {}
+        prefs[str(categorie)] = bool(actif)
+        self.prefs_notifications = json.dumps(prefs)
 
     @property
     def dans_pole_social(self):

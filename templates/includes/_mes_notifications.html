@@ -1,0 +1,61 @@
+{# Réglage personnel des e-mails — inclus dans /profil (tous) et /settings (admin). #}
+<div class="card-premium mb-3" id="mesNotifsCard">
+    <div class="card-header-premium">
+        <h5 class="mb-0"><i class="bi bi-envelope-check me-2" style="color: var(--orange-text);"></i>Mes notifications e-mail</h5>
+    </div>
+    <div class="card-body-premium">
+        <p class="text-tertiary small mb-3">
+            Choisissez les e-mails que <strong>votre compte</strong> reçoit.
+            {% if current_user.role == 'admin' %}
+            Par défaut, un compte administrateur ne reçoit pas les e-mails du flux quotidien
+            (documents Pennylane, tâches). Les alertes de panne système, elles, ne sont
+            envoyées qu'au développeur.
+            {% endif %}
+        </p>
+        <div class="form-check form-switch mb-3">
+            <input class="form-check-input pref-mail-switch" type="checkbox" role="switch"
+                   id="pref_pennylane" data-categorie="pennylane"
+                   {% if current_user.mail_actif('pennylane') %}checked{% endif %}>
+            <label class="form-check-label" for="pref_pennylane">
+                <strong>Pennylane</strong> — nouveaux documents/transactions et récapitulatif
+            </label>
+        </div>
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input pref-mail-switch" type="checkbox" role="switch"
+                   id="pref_taches" data-categorie="taches"
+                   {% if current_user.mail_actif('taches') %}checked{% endif %}>
+            <label class="form-check-label" for="pref_taches">
+                <strong>Tâches</strong> — assignations, rappels et récapitulatif quotidien
+            </label>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    document.querySelectorAll('.pref-mail-switch').forEach(function (input) {
+        input.addEventListener('change', function () {
+            const cible = input.checked;
+            input.disabled = true;
+            fetch('/api/mes-prefs-notifications', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+                body: JSON.stringify({categorie: input.dataset.categorie, actif: cible}),
+            }).then(r => r.json()).then(function (res) {
+                input.disabled = false;
+                if (res.ok) {
+                    window.showToast(cible ? 'Notifications activées.' : 'Notifications désactivées.', 'success');
+                } else {
+                    input.checked = !cible;
+                    window.showToast(res.message || 'Enregistrement impossible.', 'danger');
+                }
+            }).catch(function () {
+                input.disabled = false;
+                input.checked = !cible;
+                window.showToast('Erreur réseau, réessayez.', 'danger');
+            });
+        });
+    });
+})();
+</script>

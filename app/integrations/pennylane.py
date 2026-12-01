@@ -1032,9 +1032,12 @@ def _notifier_nouveaux_items(dossier, nouveaux: list):
     eq = getattr(dossier, 'equipe', None)
     manager = getattr(eq, 'manager', None) if eq else None
     collab = getattr(dossier, 'collaborateur', None)
-    destinataires = set()
-    if manager: destinataires.add(manager.id)
-    if collab: destinataires.add(collab.id)
+    # Préférence par compte : respecter le choix de ne pas recevoir le flux
+    # Pennylane (par défaut les admins en sont exclus).
+    destinataires = {}
+    for u in (manager, collab):
+        if u is not None and u.mail_actif('pennylane'):
+            destinataires[u.id] = u
     docs = [n for n in nouveaux if n['type'] in ('facture_vente', 'facture_achat')]
     txs = [n for n in nouveaux if n['type'] == 'transaction']
     try:
@@ -1132,7 +1135,7 @@ def envoyer_digest_pennylane(force: bool = False) -> dict:
         manager = getattr(eq, 'manager', None) if eq else None
         collab = getattr(d, 'collaborateur', None)
         for u in (manager, collab):
-            if u and u.email:
+            if u and u.email and u.mail_actif('pennylane'):
                 users[u.id] = u
                 cibles[it.id].add(u.id)
                 par_user.setdefault(u.id, {}).setdefault(d.id, []).append(it)

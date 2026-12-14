@@ -54,6 +54,25 @@ def _setting(cle, default=''):
     return default
 
 
+def _declencher_pennylane(d):
+    """Passe le dossier en 'propose' si toutes les étapes sont faites.
+
+    Idempotent : ne touche pas un dossier déjà créé. Respecte le réglage
+    ONBOARDING_PL_AUTO ('0' désactive le déclenchement).
+    """
+    from .integrations.pl_onboarding import SETTING_AUTO
+    if _setting(SETTING_AUTO, '1') == '0':
+        return False
+    faites, total = d.progression()
+    if total == 0 or faites < total:
+        return False
+    if (d.pennylane_sync_statut or '') == 'cree':
+        return False
+    d.pennylane_sync_statut = 'propose'
+    d.pennylane_sync_le = datetime.utcnow()
+    return True
+
+
 def _norm(text):
     """Normalise un en-tête Excel : minuscules, sans accents, espaces réduits."""
     if text is None:
@@ -521,7 +540,8 @@ def onboarding_detail(dossier_id):
                            phases=ONBOARDING_PHASES, mails=mails,
                            mail_labels=mail_labels, membres_actifs=membres_actifs,
                            categories_annuaire=categories_annuaire,
-                           types=TYPES_DOSSIER, peut_editer=_peut_editer())
+                           types=TYPES_DOSSIER, peut_editer=_peut_editer(),
+                           pl_statut=d.pennylane_sync_statut or 'jamais')
 
 
 @app.route('/onboarding/<int:dossier_id>/maj', methods=['POST'])
@@ -593,12 +613,16 @@ def onboarding_etape(dossier_id):
         mails, manquants = _executer_action(d, code)
     db.session.commit()
 
+    if s.est_fait and _declencher_pennylane(d):
+        db.session.commit()
+
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify({'ok': True,
                         'date_fait': s.date_fait.isoformat() if s.date_fait else None,
                         'sans_date': bool(s.sans_date),
                         'est_fait': s.est_fait,
-                        'mails': mails, 'manquants': manquants})
+                        'mails': mails, 'manquants': manquants,
+                        'pennylane': d.pennylane_sync_statut})
 
     for r in mails:
         flash(f"Mail « {etape_label(code)} » → {r['destinataire']} : "

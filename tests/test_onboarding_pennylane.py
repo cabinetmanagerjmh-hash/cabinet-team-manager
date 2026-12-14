@@ -132,3 +132,52 @@ def test_prefill_options_preflight(flask_app):
     r = flask_app.test_client().options('/api/orbit/pennylane/prefill')
     assert r.status_code == 204
     assert r.headers.get('Access-Control-Allow-Origin') == 'https://app.pennylane.com'
+
+
+def test_confirmer_avec_jeton_relie_et_marque(flask_app):
+    from app import db
+    from app.models import OnboardingDossier
+    from app.integrations.pl_onboarding import creer_jeton
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    with flask_app.app_context():
+        tok = creer_jeton(did, 1, {'nom': 'ACME'})
+    r = flask_app.test_client().post(
+        f'/api/onboarding/{did}/pennylane/confirmer',
+        json={'token': tok, 'customer_id': 98765},
+        headers={'Origin': 'https://app.pennylane.com'})
+    assert r.status_code == 200
+    with flask_app.app_context():
+        d = db.session.get(OnboardingDossier, did)
+        assert d.pennylane_customer_id == '98765'
+        assert d.pennylane_sync_statut == 'cree'
+        st = d.etape('dossier_pennylane')
+        if st is not None:                      # applicable selon le type de dossier
+            assert st.est_fait
+
+
+def test_confirmer_via_session_editeur(admin_client, flask_app):
+    from app import db
+    from app.models import OnboardingDossier
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = admin_client.post(f'/api/onboarding/{did}/pennylane/confirmer',
+                          json={'customer_id': '42'})
+    assert r.status_code == 200
+    with flask_app.app_context():
+        assert db.session.get(OnboardingDossier, did).pennylane_customer_id == '42'
+
+
+def test_confirmer_sans_auth_refuse(flask_app):
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = flask_app.test_client().post(f'/api/onboarding/{did}/pennylane/confirmer',
+                                     json={'customer_id': '1'})
+    assert r.status_code == 403
+
+
+def test_confirmer_jeton_autre_dossier_refuse(flask_app):
+    from app.integrations.pl_onboarding import creer_jeton
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    with flask_app.app_context():
+        tok = creer_jeton(did + 999, 1, {})
+    r = flask_app.test_client().post(f'/api/onboarding/{did}/pennylane/confirmer',
+                                     json={'token': tok, 'customer_id': '1'})
+    assert r.status_code == 403

@@ -1228,3 +1228,47 @@ def api_pennylane_prefill():
     resp = jsonify({'ok': True, 'payload': obj.get('payload') or {},
                     'dossier_onb_id': obj.get('dossier_onb_id')})
     return _cors_pl(resp)
+
+
+@app.route('/api/onboarding/<int:dossier_id>/pennylane/confirmer',
+           methods=['POST', 'OPTIONS'])
+def api_pennylane_confirmer(dossier_id):
+    """Relie une société Pennylane créée au dossier et marque l'étape dédiée.
+
+    Auth : jeton à usage unique (extension, cross-site) OU session éditeur."""
+    if request.method == 'OPTIONS':
+        return _cors_pl(app.make_response(('', 204)))
+    from .integrations.pl_onboarding import charger_jeton
+    data = request.get_json(silent=True) or {}
+    token = data.get('token') or request.form.get('token') or ''
+    customer_id = str(data.get('customer_id') or request.form.get('customer_id') or '').strip()
+
+    obj = charger_jeton(token) if token else None
+    if obj is not None and obj.get('dossier_onb_id') != dossier_id:
+        obj = None
+    editeur = current_user.is_authenticated and _peut_editer()
+    if obj is None and not editeur:
+        resp = jsonify({'ok': False, 'message': 'Non autorisé.'})
+        resp.status_code = 403
+        return _cors_pl(resp)
+
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    if not customer_id:
+        resp = jsonify({'ok': False, 'message': 'customer_id requis.'})
+        resp.status_code = 400
+        return _cors_pl(resp)
+
+    d.pennylane_customer_id = customer_id
+    d.pennylane_sync_statut = 'cree'
+    d.pennylane_sync_le = datetime.utcnow()
+    st = d.etape('dossier_pennylane')
+    if st is not None and not st.est_fait:
+        st.date_fait = date.today()
+        st.fait_par_id = obj.get('user_id') if obj else (current_user.id if editeur else None)
+    db.session.commit()
+    if obj is not None:
+        charger_jeton(token, consommer=True)     # usage unique
+    resp = jsonify({'ok': True, 'customer_id': customer_id, 'statut': 'cree'})
+    return _cors_pl(resp)

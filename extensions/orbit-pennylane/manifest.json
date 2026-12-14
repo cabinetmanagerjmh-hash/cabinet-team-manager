@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Orbit — pré-remplissage Pennylane",
+  "version": "1.0.0",
+  "description": "Pré-remplit le formulaire de création de dossier Pennylane depuis JMH Orbit.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://app.pennylane.com/*",
+    "http://127.0.0.1:5000/*",
+    "http://localhost:5000/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://app.pennylane.com/*"],
+      "js": ["field-map.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

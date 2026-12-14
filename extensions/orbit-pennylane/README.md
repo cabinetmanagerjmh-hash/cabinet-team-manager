@@ -21,6 +21,32 @@ d'onboarding atteint 100 % dans JMH Orbit.
 - Créer le dossier : l'extension renvoie alors l'identifiant à JMH Orbit, qui
   relie automatiquement le dossier.
 
+Un service worker (`background.js`) capture le jeton Orbit depuis l'URL de
+l'onglet au fil des navigations, avant toute redirection de serveur : l'état
+`orbitPending` survit donc à la redirection vers `/login`.
+
+## Champs pris en charge
+
+Correspondance libellé Pennylane → clé du payload (`construire_payload`) :
+
+| Libellé Pennylane | Clé payload |
+| --- | --- |
+| Raison sociale | `raison_sociale` |
+| Nom | `nom` |
+| E-mail | `email` |
+| Téléphone | `telephone` |
+| Établissement | `etablissement` |
+| Expert-comptable | `expert_comptable` |
+| **Type de dossier** | `type_dossier` |
+| Honoraires | `honoraires_an` |
+| Comptable | `collaborateurs.comptable` |
+| Social | `collaborateurs.social` |
+| Juridique | `collaborateurs.juridique` |
+
+`type_dossier` est associé à « Type de dossier » (et non à « Forme
+juridique »). Les trois clés `collaborateurs.*` alimentent le sélecteur de
+collaborateur correspondant.
+
 ## Production
 
 Ajouter l'origine de l'app déployée (URL Render) dans `manifest.json`

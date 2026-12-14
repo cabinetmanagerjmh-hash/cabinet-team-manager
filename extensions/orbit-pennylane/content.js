@@ -7,6 +7,7 @@
 (function () {
     var APPS = ['http://127.0.0.1:5000', 'http://localhost:5000'];  // ajouter l'URL de prod ici
     var STORAGE_KEY = 'orbitPending';
+    var TTL_MS = 600000;  // 10 min, aligné sur JETON_TTL_SECONDS
 
     function storeGet(cb) { chrome.storage.local.get([STORAGE_KEY], function (o) { cb(o[STORAGE_KEY] || null); }); }
     function storeSet(v, cb) { var o = {}; o[STORAGE_KEY] = v; chrome.storage.local.set(o, cb || function () {}); }
@@ -29,7 +30,8 @@
     function libelleDe(champ) {
         var parts = [];
         if (champ.id) {
-            var lab = document.querySelector('label[for="' + champ.id + '"]');
+            var sel = (window.CSS && window.CSS.escape) ? window.CSS.escape(champ.id) : champ.id;
+            var lab = document.querySelector('label[for="' + sel + '"]');
             if (lab) { parts.push(lab.textContent); }
         }
         var parent = champ.closest('label');
@@ -65,7 +67,10 @@
     }
 
     function banniere(msg) {
+        var ancienne = document.getElementById('orbit-banner');
+        if (ancienne) { ancienne.remove(); }
         var d = document.createElement('div');
+        d.id = 'orbit-banner';
         d.textContent = msg;
         d.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;' +
             'background:#1F6A88;color:#fff;padding:10px 14px;border-radius:8px;' +
@@ -80,20 +85,25 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: pending.token, customer_id: id })
-        }).then(function () { storeClear(); }).catch(function () {});
+        }).then(function (r) {
+            if (r && r.ok) { storeClear(); }
+            else { banniere('Orbit : liaison échouée (' + (r ? r.status : 'réseau') + '). Réessayez.'); }
+        }).catch(function () { banniere('Orbit : liaison impossible (réseau).'); });
     }
 
     function demarrer() {
         if (estPageSociete()) {
             storeGet(function (pending) {
-                if (pending && pending.token && pending.dossierId) { confirmerCreation(pending); }
+                if (!pending || !pending.token || !pending.dossierId) { return; }
+                if (pending.ts && (Date.now() - pending.ts) > TTL_MS) { storeClear(); return; }
+                confirmerCreation(pending);
             });
             return;
         }
 
         var hashToken = tokenDepuisHash();
         if (hashToken) {
-            storeSet({ token: hashToken, dossierId: null, app: APPS[0] }, function () {
+            storeSet({ token: hashToken, dossierId: null, app: APPS[0], ts: Date.now() }, function () {
                 history.replaceState(null, '', location.pathname + location.search);
             });
         }
@@ -106,12 +116,31 @@
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (res) {
                     if (!res || !res.ok) { return; }
-                    storeSet({ token: pending.token, dossierId: res.dossier_onb_id, app: base });
-                    var n = remplir(res.payload || {});
-                    banniere('Orbit : ' + n + ' champ(s) pré-rempli(s). Créez le dossier.');
+                    storeSet({ token: pending.token, dossierId: res.dossier_onb_id, app: base, ts: pending.ts || Date.now() });
+                    var essais = 0;
+                    (function tenter() {
+                        var n = remplir(res.payload || {});
+                        if (n === 0 && essais < 10) { essais += 1; setTimeout(tenter, 500); return; }
+                        banniere('Orbit : ' + n + ' champ(s) pré-rempli(s). Créez le dossier.');
+                    })();
                 }).catch(function () {});
         });
     }
 
+    function hookNavigation() {
+        var last = location.href;
+        function onChange() {
+            if (location.href !== last) { last = location.href; demarrer(); }
+        }
+        window.addEventListener('popstate', onChange);
+        window.addEventListener('hashchange', onChange);
+        ['pushState', 'replaceState'].forEach(function (m) {
+            var orig = history[m];
+            history[m] = function () { var r = orig.apply(this, arguments); onChange(); return r; };
+        });
+        setInterval(onChange, 800);
+    }
+
     demarrer();
+    hookNavigation();
 })();

@@ -183,6 +183,24 @@ def test_confirmer_jeton_autre_dossier_refuse(flask_app):
     assert r.status_code == 403
 
 
+def test_confirmer_exempt_du_csrf(flask_app):
+    """L'extension appelle confirmer sans cookie ni jeton CSRF : la route doit
+    être exemptée, sinon 400 en production (CSRF actif, invisible en test)."""
+    from app.integrations.pl_onboarding import creer_jeton
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    with flask_app.app_context():
+        tok = creer_jeton(did, 1, {})
+    flask_app.config['WTF_CSRF_ENABLED'] = True
+    try:
+        r = flask_app.test_client().post(
+            f'/api/onboarding/{did}/pennylane/confirmer',
+            json={'token': tok, 'customer_id': '1'},
+            headers={'Origin': 'https://app.pennylane.com'})
+    finally:
+        flask_app.config['WTF_CSRF_ENABLED'] = False
+    assert r.status_code == 200, r.get_data(as_text=True)
+
+
 def test_detail_affiche_modale_pennylane(admin_client, flask_app):
     from app import db
     from app.models import OnboardingDossier

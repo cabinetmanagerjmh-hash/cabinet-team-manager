@@ -207,7 +207,7 @@ from flask_wtf import CSRFProtect
 from flask_wtf.csrf import generate_csrf
 csrf = CSRFProtect(app)
 app.jinja_env.globals['csrf_token'] = generate_csrf
-for _ep in ('login', 'register', 'team_select'):
+for _ep in ('login', 'register', 'team_select', 'api_pennylane_confirmer'):
     _view = app.view_functions.get(_ep)
     if _view is not None:
         csrf.exempt(_view)
@@ -331,6 +331,14 @@ with app.app_context():
                              'resp_juridique_id', 'resp_social_id'):
                     if _col not in onbd_cols:
                         conn.execute(db.text(f"ALTER TABLE onboarding_dossiers ADD COLUMN {_col} INTEGER"))
+                        app.logger.info(f"Added {_col} column to onboarding_dossiers")
+                for _col, _type in (('pennylane_customer_id', 'VARCHAR(64)'),
+                                    ('pennylane_sync_statut', 'VARCHAR(20)'),
+                                    ('pennylane_sync_le', 'TIMESTAMP'),
+                                    ('pennylane_payload', 'TEXT')):
+                    if _col not in onbd_cols:
+                        conn.execute(db.text(
+                            f"ALTER TABLE onboarding_dossiers ADD COLUMN {_col} {_type}"))
                         app.logger.info(f"Added {_col} column to onboarding_dossiers")
         if 'dossiers' in tables:
             dossiers_cols = [c['name'] for c in inspector.get_columns('dossiers')]

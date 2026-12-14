@@ -4,6 +4,8 @@ const fm = require('../field-map.js');
 // Reconnaissance des libellés Pennylane
 assert.strictEqual(fm.matchField('Raison sociale'), 'raison_sociale');
 assert.strictEqual(fm.matchField('Nom'), 'nom');
+assert.strictEqual(fm.matchField('Prénom'), null);
+assert.strictEqual(fm.matchField('Prénom du contact'), null);
 assert.strictEqual(fm.matchField('email'), 'email');
 assert.strictEqual(fm.matchField('Téléphone'), 'telephone');
 assert.strictEqual(fm.matchField('Type de dossier'), 'type_dossier');

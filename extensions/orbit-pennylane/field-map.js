@@ -10,7 +10,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
     var MATCHERS = {
         raison_sociale: [/raison\s*sociale/i, /d[eé]nomination/i, /nom\s*(de\s*la\s*)?soci[eé]t[eé]/i],
-        nom: [/\bnom\b/i, /nom\s*commercial/i, /nom\s*du\s*client/i],
+        nom: [/(?<![eé])\bnom\b/i, /nom\s*commercial/i, /nom\s*du\s*client/i],
         email: [/e-?mail/i, /courriel/i],
         telephone: [/t[eé]l[eé]phone/i, /\bt[eé]l\b/i],
         etablissement: [/[eé]tablissement/i],

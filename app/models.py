@@ -621,6 +621,11 @@ class OnboardingDossier(db.Model):
     expert_comptable_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     resp_juridique_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     resp_social_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    # Création Pennylane (pont extension — livraison 1)
+    pennylane_customer_id = db.Column(db.String(64), nullable=True)
+    pennylane_sync_statut = db.Column(db.String(20), nullable=True)  # propose | cree | annule | erreur
+    pennylane_sync_le = db.Column(db.DateTime, nullable=True)
+    pennylane_payload = db.Column(db.Text, nullable=True)            # dernier payload (JSON)
 
     dossier = db.relationship('Dossier', foreign_keys=[dossier_id])
     cree_par = db.relationship('User', foreign_keys=[cree_par_id])

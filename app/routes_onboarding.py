@@ -1151,3 +1151,51 @@ def onboarding_modele():
     buf.seek(0)
     return send_file(buf, as_attachment=True, download_name='Modele_Suivi_Nouveaux_Dossiers_JMH.xlsx',
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+# ---------------------------------------------------------------------------
+# Pont Pennylane (livraison 1) — pré-remplissage via extension, sans écrire
+# dans Pennylane côté serveur.
+# ---------------------------------------------------------------------------
+@app.route('/api/onboarding/<int:dossier_id>/pennylane/proposer', methods=['GET'])
+@login_required
+def api_pennylane_proposer(dossier_id):
+    if not _peut_editer():
+        return jsonify({'ok': False, 'message': 'Réservé aux managers et admins.'}), 403
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    from .integrations.pl_onboarding import (construire_payload, creer_jeton,
+                                             PENNYLANE_NOUVEAU_DOSSIER_URL)
+    payload = construire_payload(d)
+    d.pennylane_payload = json.dumps(payload, ensure_ascii=False)
+    d.pennylane_sync_statut = 'propose'
+    d.pennylane_sync_le = datetime.utcnow()
+    db.session.commit()
+    token = creer_jeton(d.id, current_user.id, payload)
+    return jsonify({'ok': True, 'url': PENNYLANE_NOUVEAU_DOSSIER_URL, 'token': token})
+
+
+@app.route('/api/onboarding/<int:dossier_id>/pennylane/statut', methods=['GET'])
+@login_required
+def api_pennylane_statut(dossier_id):
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    return jsonify({'ok': True, 'statut': d.pennylane_sync_statut or 'jamais',
+                    'customer_id': d.pennylane_customer_id})
+
+
+@app.route('/api/onboarding/<int:dossier_id>/pennylane/annuler', methods=['POST'])
+@login_required
+def api_pennylane_annuler(dossier_id):
+    if not _peut_editer():
+        return jsonify({'ok': False, 'message': 'Réservé aux managers et admins.'}), 403
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    if (d.pennylane_sync_statut or '') != 'cree':
+        d.pennylane_sync_statut = 'annule'
+        d.pennylane_sync_le = datetime.utcnow()
+        db.session.commit()
+    return jsonify({'ok': True, 'statut': d.pennylane_sync_statut})

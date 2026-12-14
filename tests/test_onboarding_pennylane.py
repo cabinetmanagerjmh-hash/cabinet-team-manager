@@ -78,3 +78,35 @@ def test_cree_ne_repasse_pas_en_propose(admin_client, flask_app):
                       headers={'X-Requested-With': 'XMLHttpRequest'})
     with flask_app.app_context():
         assert db.session.get(OnboardingDossier, did).pennylane_sync_statut == 'cree'
+
+
+def test_proposer_renvoie_jeton_et_url(admin_client, flask_app):
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = admin_client.get(f'/api/onboarding/{did}/pennylane/proposer')
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data['ok'] is True
+    assert data['token']
+    assert data['url'].startswith('https://app.pennylane.com/')
+
+
+def test_proposer_reserve_aux_editeurs(membre_client, flask_app):
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = membre_client.get(f'/api/onboarding/{did}/pennylane/proposer')
+    assert r.status_code == 403
+
+
+def test_annuler_pose_le_statut(admin_client, flask_app):
+    from app import db
+    from app.models import OnboardingDossier
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = admin_client.post(f'/api/onboarding/{did}/pennylane/annuler')
+    assert r.status_code == 200
+    with flask_app.app_context():
+        assert db.session.get(OnboardingDossier, did).pennylane_sync_statut == 'annule'
+
+
+def test_statut_lisible(admin_client, flask_app):
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    r = admin_client.get(f'/api/onboarding/{did}/pennylane/statut')
+    assert r.get_json()['statut'] == 'jamais'

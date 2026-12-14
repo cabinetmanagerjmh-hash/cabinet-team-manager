@@ -514,6 +514,43 @@
 {% endif %}
 
 {% if peut_editer %}
+<!-- Sous-fenêtre : création du dossier dans Pennylane (pré-remplissage via extension) -->
+<div class="modal fade" id="modalPennylane" tabindex="-1" aria-hidden="true"
+     data-dossier-id="{{ d.id }}" data-pl-statut="{{ pl_statut }}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-box-arrow-up-right me-2"></i>Créer le dossier dans Pennylane</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-3" style="font-size: .9rem;">
+                    Toutes les étapes sont terminées. Pennylane s'ouvre dans une nouvelle fenêtre :
+                    connectez-vous si besoin, puis les champs seront <strong>pré-remplis automatiquement</strong>.
+                </p>
+                <div id="plEtat" class="small text-tertiary mb-2"></div>
+                <div class="border rounded p-3">
+                    <label class="form-label" for="plCustomerId">Création manuelle — identifiant Pennylane</label>
+                    <div class="input-group">
+                        <input class="form-control" id="plCustomerId" placeholder="Ex. 123456">
+                        <button class="btn btn-premium-outline" type="button" id="plMarquer">Marquer comme créé</button>
+                    </div>
+                    <small class="text-tertiary">Sans extension : créez le dossier à la main, puis collez son identifiant.</small>
+                </div>
+                <div id="plErreur" class="text-danger small mt-2 d-none"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-premium-outline" id="plPlusTard">Plus tard</button>
+                <button type="button" class="btn btn-premium-primary" id="plOuvrir">
+                    <i class="bi bi-box-arrow-up-right"></i> Ouvrir Pennylane
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if peut_editer %}
 <script>
 (function () {
     var DOSSIER_ID = {{ d.id }};
@@ -640,6 +677,85 @@
             err.classList.remove('d-none');
         });
     });
+})();
+</script>
+{% endif %}
+
+{% if peut_editer %}
+<script>
+(function () {
+    var el = document.getElementById('modalPennylane');
+    if (!el) { return; }
+    var DOSSIER_ID = el.dataset.dossierId;
+    var STATUT = el.dataset.plStatut;
+    var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    var modal = bootstrap.Modal.getOrCreateInstance(el);
+    var poll = null;
+
+    function toast(msg, type) {
+        if (window.showToast) { showToast(msg, type || 'info'); } else { console.log(msg); }
+    }
+    function erreur(msg) {
+        var e = document.getElementById('plErreur');
+        e.textContent = msg; e.classList.remove('d-none');
+    }
+    function etat(msg) { document.getElementById('plEtat').textContent = msg || ''; }
+
+    function demarrerPolling() {
+        if (poll) { return; }
+        var n = 0;
+        etat('En attente de la création dans Pennylane…');
+        poll = setInterval(function () {
+            n += 1;
+            if (n > 40) { clearInterval(poll); poll = null; etat('Délai dépassé — utilisez « Marquer comme créé ».'); return; }
+            fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/statut')
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (res && res.ok && res.statut === 'cree') {
+                        clearInterval(poll); poll = null;
+                        modal.hide();
+                        toast('Dossier Pennylane relié (' + res.customer_id + ').', 'success');
+                        setTimeout(function () { location.reload(); }, 800);
+                    }
+                }).catch(function () {});
+        }, 3000);
+    }
+
+    document.getElementById('plOuvrir').addEventListener('click', function () {
+        var btn = this; btn.disabled = true;
+        fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/proposer')
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                btn.disabled = false;
+                if (!res || !res.ok) { erreur((res && res.message) || 'Préparation impossible.'); return; }
+                var url = res.url + '#orbit-token=' + encodeURIComponent(res.token);
+                window.open(url, 'orbit_pennylane', 'width=1200,height=900');
+                demarrerPolling();
+            }).catch(function () { btn.disabled = false; erreur('Service indisponible.'); });
+    });
+
+    document.getElementById('plMarquer').addEventListener('click', function () {
+        var cid = document.getElementById('plCustomerId').value.trim();
+        if (!cid) { erreur('Identifiant Pennylane requis.'); return; }
+        fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/confirmer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+            body: JSON.stringify({ customer_id: cid })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (!res || !res.ok) { erreur((res && res.message) || 'Erreur.'); return; }
+            modal.hide();
+            toast('Dossier Pennylane relié.', 'success');
+            setTimeout(function () { location.reload(); }, 800);
+        }).catch(function () { erreur('Service indisponible.'); });
+    });
+
+    document.getElementById('plPlusTard').addEventListener('click', function () {
+        fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/annuler', {
+            method: 'POST', headers: { 'X-CSRFToken': CSRF }
+        }).finally(function () { modal.hide(); });
+    });
+
+    if (STATUT === 'propose') { modal.show(); }
 })();
 </script>
 {% endif %}

@@ -181,3 +181,16 @@ def test_confirmer_jeton_autre_dossier_refuse(flask_app):
     r = flask_app.test_client().post(f'/api/onboarding/{did}/pennylane/confirmer',
                                      json={'token': tok, 'customer_id': '1'})
     assert r.status_code == 403
+
+
+def test_detail_affiche_modale_pennylane(admin_client, flask_app):
+    from app import db
+    from app.models import OnboardingDossier
+    did, _codes = _creer_dossier_avec_etapes(flask_app)
+    with flask_app.app_context():
+        d = db.session.get(OnboardingDossier, did)
+        d.pennylane_sync_statut = 'propose'
+        db.session.commit()
+    html = admin_client.get(f'/onboarding/{did}').get_data(as_text=True)
+    assert 'modalPennylane' in html
+    assert 'data-pl-statut="propose"' in html

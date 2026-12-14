@@ -110,3 +110,25 @@ def test_statut_lisible(admin_client, flask_app):
     did, _codes = _creer_dossier_avec_etapes(flask_app)
     r = admin_client.get(f'/api/onboarding/{did}/pennylane/statut')
     assert r.get_json()['statut'] == 'jamais'
+
+
+def test_prefill_renvoie_payload_et_cors(admin_client, flask_app):
+    from app.integrations.pl_onboarding import creer_jeton
+    with flask_app.app_context():
+        tok = creer_jeton(3, 1, {'nom': 'ACME'})
+    r = admin_client.get(f'/api/orbit/pennylane/prefill?token={tok}',
+                         headers={'Origin': 'https://app.pennylane.com'})
+    assert r.status_code == 200
+    assert r.get_json()['payload'] == {'nom': 'ACME'}
+    assert r.headers['Access-Control-Allow-Origin'] == 'https://app.pennylane.com'
+
+
+def test_prefill_jeton_invalide(flask_app):
+    r = flask_app.test_client().get('/api/orbit/pennylane/prefill?token=faux')
+    assert r.status_code == 404
+
+
+def test_prefill_options_preflight(flask_app):
+    r = flask_app.test_client().options('/api/orbit/pennylane/prefill')
+    assert r.status_code == 204
+    assert r.headers.get('Access-Control-Allow-Origin') == 'https://app.pennylane.com'

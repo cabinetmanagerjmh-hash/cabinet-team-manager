@@ -1199,3 +1199,32 @@ def api_pennylane_annuler(dossier_id):
         d.pennylane_sync_le = datetime.utcnow()
         db.session.commit()
     return jsonify({'ok': True, 'statut': d.pennylane_sync_statut})
+
+
+_ORIGINE_PL = 'https://app.pennylane.com'
+
+
+def _cors_pl(reponse):
+    """En-têtes CORS pour la seule origine Pennylane (auth par jeton, sans cookie)."""
+    reponse.headers['Access-Control-Allow-Origin'] = _ORIGINE_PL
+    reponse.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    reponse.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+    reponse.headers['Vary'] = 'Origin'
+    return reponse
+
+
+@app.route('/api/orbit/pennylane/prefill', methods=['GET', 'OPTIONS'])
+def api_pennylane_prefill():
+    """Payload de pré-remplissage pour l'extension (pas de session requise)."""
+    if request.method == 'OPTIONS':
+        resp = app.make_response(('', 204))
+        return _cors_pl(resp)
+    from .integrations.pl_onboarding import charger_jeton
+    obj = charger_jeton(request.args.get('token') or '')
+    if obj is None:
+        resp = jsonify({'ok': False, 'message': 'Jeton invalide ou expiré.'})
+        resp.status_code = 404
+        return _cors_pl(resp)
+    resp = jsonify({'ok': True, 'payload': obj.get('payload') or {},
+                    'dossier_onb_id': obj.get('dossier_onb_id')})
+    return _cors_pl(resp)

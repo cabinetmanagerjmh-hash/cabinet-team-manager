@@ -3,6 +3,10 @@
 Aucun appel HTTP ici : mapping pur des champs + stockage en base (AppSetting).
 Les routes (app/routes_onboarding.py) exposent ces fonctions via des endpoints.
 """
+import json
+import secrets
+from datetime import datetime, timedelta
+
 from ..onboarding_steps import TYPES_DOSSIER
 
 PENNYLANE_NOUVEAU_DOSSIER_URL = 'https://app.pennylane.com/portfolio/crm/companies/entry'
@@ -40,3 +44,66 @@ def construire_payload(d):
             'juridique': _txt(d.collab_juridique),
         },
     }
+
+
+def creer_jeton(dossier_id, user_id, payload):
+    """Crée un jeton à usage unique lié à (dossier, user). Renvoie le jeton."""
+    from .. import db
+    from ..models import AppSetting
+    token = secrets.token_urlsafe(24)
+    obj = {
+        'dossier_onb_id': int(dossier_id),
+        'user_id': int(user_id),
+        'cree_le': datetime.utcnow().isoformat(timespec='seconds'),
+        'payload': payload,
+    }
+    db.session.add(AppSetting(cle=JETON_PREFIX + token, type_valeur='json',
+                              service='pennylane',
+                              valeur=json.dumps(obj, ensure_ascii=False)))
+    db.session.commit()
+    return token
+
+
+def charger_jeton(token, consommer=False):
+    """Renvoie le contenu du jeton s'il est valide (non expiré), sinon None.
+
+    Purge le jeton expiré au passage ; le supprime si `consommer`."""
+    from .. import db
+    from ..models import AppSetting
+    if not token:
+        return None
+    row = AppSetting.query.filter_by(cle=JETON_PREFIX + token).first()
+    if row is None or not row.valeur:
+        return None
+    try:
+        obj = json.loads(row.valeur)
+        cree = datetime.fromisoformat(obj.get('cree_le'))
+    except (ValueError, TypeError):
+        cree = None
+    if cree is None or (datetime.utcnow() - cree) > timedelta(seconds=JETON_TTL_SECONDS):
+        db.session.delete(row)
+        db.session.commit()
+        return None
+    if consommer:
+        db.session.delete(row)
+        db.session.commit()
+    return obj
+
+
+def purger_jetons_expires():
+    """Supprime tous les jetons préfill expirés. Renvoie le nombre purgé."""
+    from .. import db
+    from ..models import AppSetting
+    limite = datetime.utcnow() - timedelta(seconds=JETON_TTL_SECONDS)
+    nb = 0
+    for row in AppSetting.query.filter(AppSetting.cle.like(JETON_PREFIX + '%')).all():
+        try:
+            cree = datetime.fromisoformat(json.loads(row.valeur).get('cree_le'))
+        except (ValueError, TypeError):
+            cree = None
+        if cree is None or cree < limite:
+            db.session.delete(row)
+            nb += 1
+    if nb:
+        db.session.commit()
+    return nb

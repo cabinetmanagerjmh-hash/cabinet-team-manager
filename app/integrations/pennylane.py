@@ -300,25 +300,26 @@ def check_all_dossiers_async() -> dict:
 
 PENNYLANE_API_URL = 'https://app.pennylane.com/api/external'
 PENNYLANE_API_VERSION = 'v2'
+PENNYLANE_FIRM_API_URL = 'https://app.pennylane.com/api/external/firm/v1'
 
 
-def get_pennylane_token() -> str:
+def _get_token_setting(cle: str) -> str:
     from app.models import AppSetting
     try:
-        setting = AppSetting.query.filter_by(cle='PENNYLANE_API_TOKEN').first()
+        setting = AppSetting.query.filter_by(cle=cle).first()
         return (setting.valeur or '').strip() if setting else ''
     except Exception:
         return ''
 
 
-def save_pennylane_token(token: str) -> None:
+def _save_token_setting(cle: str, token: str) -> None:
     from app.models import AppSetting
     from app import db
     token = (token or '').strip()
-    setting = AppSetting.query.filter_by(cle='PENNYLANE_API_TOKEN').first()
+    setting = AppSetting.query.filter_by(cle=cle).first()
     if token:
         if not setting:
-            setting = AppSetting(cle='PENNYLANE_API_TOKEN', valeur=token,
+            setting = AppSetting(cle=cle, valeur=token,
                                  type_valeur='password', service='pennylane', masque=True)
             db.session.add(setting)
         else:
@@ -330,12 +331,39 @@ def save_pennylane_token(token: str) -> None:
             db.session.commit()
 
 
-def _headers(token: str) -> dict:
-    return {
+def get_pennylane_token() -> str:
+    """Token Company API global (rattaché à une seule société)."""
+    return _get_token_setting('PENNYLANE_API_TOKEN')
+
+
+def save_pennylane_token(token: str) -> None:
+    _save_token_setting('PENNYLANE_API_TOKEN', token)
+
+
+def get_pennylane_firm_token() -> str:
+    """Token API Firm (cabinet) : couvre tout le portefeuille de sociétés."""
+    return _get_token_setting('PENNYLANE_API_FIRM_TOKEN')
+
+
+def save_pennylane_firm_token(token: str) -> None:
+    _save_token_setting('PENNYLANE_API_FIRM_TOKEN', token)
+
+
+def get_pennylane_effective_token() -> str:
+    """Token par défaut : le Firm, s'il est configuré, remplace la Company API
+    globale (pas besoin d'un token par société) ; sinon Company API global."""
+    return get_pennylane_firm_token() or get_pennylane_token()
+
+
+def _headers(token: str, company_id: str = None) -> dict:
+    headers = {
         'Authorization': f'Bearer {token}',
         'Content-Type': 'application/json',
         'accept': 'application/json',
     }
+    if company_id:
+        headers['X-Company-Id'] = str(company_id)
+    return headers
 
 
 def _api_url(path: str) -> str:
@@ -344,7 +372,7 @@ def _api_url(path: str) -> str:
 
 def test_connexion(token: str = None) -> dict:
     """Teste la connexion à l'API Pennylane. Retourne {ok, message, ...}."""
-    token = token or get_pennylane_token()
+    token = (token or get_pennylane_effective_token()).strip()
     if not token:
         return {'ok': False, 'message': 'Token API Pennylane non configuré.'}
     try:
@@ -369,9 +397,43 @@ def test_connexion(token: str = None) -> dict:
         return {'ok': False, 'message': f'Erreur: {str(e)}'}
 
 
-def _paginated_get(path: str, params: dict = None, token: str = None, max_pages: int = 60) -> list:
-    """Récupère tous les éléments d'un endpoint paginé (cursor-based)."""
-    token = token or get_pennylane_token()
+def test_connexion_firm(token: str = None) -> dict:
+    """Teste le token API Firm (cabinet) : liste les sociétés du portefeuille."""
+    token = (token or get_pennylane_firm_token()).strip()
+    if not token:
+        return {'ok': False, 'message': 'Token API Firm non configuré.'}
+    try:
+        resp = requests.get(f'{PENNYLANE_FIRM_API_URL}/companies',
+                            headers=_headers(token),
+                            params={'page': 1, 'per_page': 1}, timeout=15)
+        if resp.status_code == 200:
+            data = resp.json()
+            if not isinstance(data, dict):
+                data = {}
+            total = data.get('total_items') or 0
+            return {'ok': True,
+                    'message': f'Connexion Firm réussie — {total} société(s) couverte(s).',
+                    'societe': f'{total} société(s) du cabinet (token Firm)',
+                    'siret': '',
+                    'societes': total}
+        elif resp.status_code == 401:
+            return {'ok': False, 'message': 'Token Firm invalide (401 Unauthorized).'}
+        elif resp.status_code == 403:
+            return {'ok': False, 'message': 'Accès refusé (403) : le token Firm doit avoir le scope companies:readonly.'}
+        else:
+            return {'ok': False, 'message': f'Erreur API Firm ({resp.status_code}) : {resp.text[:200]}'}
+    except requests.exceptions.Timeout:
+        return {'ok': False, 'message': 'Délai dépassé : API Pennylane injoignable.'}
+    except Exception as e:
+        logger.error(f'Test connexion Pennylane Firm: {e}')
+        return {'ok': False, 'message': f'Erreur: {str(e)}'}
+
+
+def _paginated_get(path: str, params: dict = None, token: str = None,
+                   max_pages: int = 60, company_id: str = None) -> list:
+    """Récupère tous les éléments d'un endpoint paginé (cursor-based).
+    Avec un token Firm, `company_id` est envoyé dans l'en-tête X-Company-Id."""
+    token = (token or get_pennylane_effective_token()).strip()
     if not token:
         return []
     params = dict(params or {})
@@ -380,7 +442,8 @@ def _paginated_get(path: str, params: dict = None, token: str = None, max_pages:
         resp = None
         for attempt in range(3):  # retry sur 429/5xx (erreur silencieuse = données tronquées)
             try:
-                resp = requests.get(_api_url(path), headers=_headers(token), params=params, timeout=20)
+                resp = requests.get(_api_url(path), headers=_headers(token, company_id=company_id),
+                                    params=params, timeout=20)
             except Exception as e:
                 logger.error(f'Pennylane GET {path}: {e}')
                 break
@@ -470,8 +533,42 @@ def get_transactions(token: str = None, limit: int = 50) -> list:
     } for t in txs]
 
 
+def _list_companies_firm(token: str) -> list:
+    """Liste les sociétés du cabinet via l'API Firm (pagination page/per_page)."""
+    out = []
+    page = 1
+    while page <= 100:
+        try:
+            resp = requests.get(f'{PENNYLANE_FIRM_API_URL}/companies',
+                                headers=_headers(token),
+                                params={'page': page, 'per_page': 1000}, timeout=20)
+        except Exception as e:
+            logger.error(f'Pennylane Firm GET companies: {e}')
+            break
+        if resp.status_code != 200:
+            logger.warning(f'Pennylane Firm GET companies -> {resp.status_code}: {resp.text[:200]}')
+            break
+        data = resp.json()
+        if not isinstance(data, dict):
+            data = {}
+        items = data.get('items') or []
+        out.extend(items)
+        total_pages = data.get('total_pages') or 1
+        if page >= total_pages or not items:
+            break
+        page += 1
+    return out
+
+
 def list_companies(token: str = None) -> list:
-    """Liste les companies (dossiers) visibles par ce token via l'API externe v2."""
+    """Liste les companies (dossiers) visibles par ce token.
+    Token Firm -> API Firm (tout le portefeuille) ; sinon Company API v2."""
+    token = (token or get_pennylane_effective_token()).strip()
+    if not token:
+        return []
+    firm_tok = get_pennylane_firm_token()
+    if firm_tok and token == firm_tok:
+        return _list_companies_firm(token)
     return _paginated_get('companies', params={'limit': 100}, token=token)
 
 
@@ -499,7 +596,7 @@ def resolve_company_for_dossier(dossier, token: str = None) -> dict:
     Retour : {'ok', 'company_id', 'company_name', 'via', 'message'}
     """
     tok_dossier = (getattr(dossier, 'pennylane_api_token', None) or '').strip()
-    token = (token or tok_dossier or get_pennylane_token()).strip()
+    token = (token or tok_dossier or get_pennylane_effective_token()).strip()
     if not token:
         return {'ok': False, 'message': 'Aucun token API (ni sur le dossier, ni global).'}
 
@@ -569,23 +666,34 @@ def get_customers(token: str = None, limit: int = 200) -> list:
 def sync_dossiers_pennylane(token: str = None) -> dict:
     from app import db
     from app.models import Dossier
-    token = token or get_pennylane_token()
+    token = (token or get_pennylane_effective_token()).strip()
     if not token:
         return {'ok': False, 'message': 'Token non configuré.'}
     try:
-        customers = get_customers(token=token)
+        firm_tok = get_pennylane_firm_token()
+        if firm_tok and token == firm_tok:
+            customers = list_companies(token=token)
+        else:
+            customers = get_customers(token=token)
         dossiers = Dossier.query.all()
         associe = 0
         for d in dossiers:
             if d.pennylane_customer_id and d.pennylane_api_token:
                 continue
             nom = (d.intitule or '').strip().lower()
-            siret = (d.siret or '').strip()
+            siret = (getattr(d, 'siret', None) or '').strip()
+            siren = (getattr(d, 'siren', None) or '').strip()
             for c in customers:
                 cid = str(c.get('id', ''))
                 cname = (c.get('name') or '').strip().lower()
                 csiret = (c.get('siret') or '').strip()
-                if (siret and csiret and siret == csiret) or (nom and cname and nom == cname):
+                csiren = (c.get('siren') or '').strip()
+                match_siret = bool(
+                    (siret and csiret and siret == csiret)
+                    or (siren and csiren and siren == csiren)
+                    or (siren and csiret and csiret.startswith(siren))
+                    or (siret and csiren and siret.startswith(csiren)))
+                if match_siret or (nom and cname and nom == cname):
                     d.pennylane_customer_id = cid
                     associe += 1
                     break
@@ -1178,7 +1286,8 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
             return cached
 
     tok_dossier = (getattr(dossier, 'pennylane_api_token', None) or '').strip()
-    token = (token or tok_dossier or get_pennylane_token()).strip()
+    firm_tok = get_pennylane_firm_token()
+    token = (token or tok_dossier or firm_tok or get_pennylane_token()).strip()
     customer_id = getattr(dossier, 'pennylane_customer_id', None)
     if not token:
         return {'ok': False, 'message': 'Token non configuré.',
@@ -1186,6 +1295,7 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
                 'nouveaux': [], 'resume_nouveaux': '', 'source_token': None}
 
     has_dossier_token = bool(tok_dossier)
+    is_firm = bool(firm_tok) and token == firm_tok
     # Garde-fou : si un token de dossier est posé mais ne couvre PAS la company
     # liée (ex. Pro Store relié à la company du vrai Pro Store alors que le token
     # du dossier appartient à une autre société), l'API ignore silencieusement le
@@ -1196,24 +1306,25 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
         try:
             covered = {str(c.get('id')) for c in list_companies(token=token)}
             if covered and str(customer_id).strip() not in covered:
-                global_tok = get_pennylane_token()
+                global_tok = get_pennylane_effective_token()
                 if global_tok and global_tok != token:
                     logger.warning(
                         f'dossier {dossier.id}: token dédié ne couvre pas la company '
                         f'{customer_id} -> bascule sur le token global du cabinet')
                     token = global_tok
                     has_dossier_token = False
+                    is_firm = bool(firm_tok) and token == firm_tok
         except Exception as e:
             logger.warning(f'dossier {dossier.id}: vérif couverture token: {e}')
     result = {'ok': True, 'factures': [], 'transactions': [], 'factures_fournisseurs': [],
               'nouveaux': [], 'resume_nouveaux': '',
-              'source_token': 'dossier' if has_dossier_token else 'global'}
+              'source_token': 'dossier' if has_dossier_token else ('firm' if is_firm else 'global')}
 
     try:
         # Auto-résolution du company_id si absent : même mécanisme que la synchro
         # checklist (list_companies + match nom + fallback /me) — cf. demande Aziz :
         # "dès que j'ajoute l'API au dossier, tout se branche tout seul".
-        if has_dossier_token and not customer_id:
+        if (has_dossier_token or is_firm) and not customer_id:
             try:
                 res_auto = resolve_company_for_dossier(dossier, token=token)
                 if res_auto.get('ok'):
@@ -1229,7 +1340,8 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
         if customer_id:
             # API v2 : filtre par COMPANY du dossier (customer_id v2 = le CLIENT, pas le dossier)
             invs_params['company_id'] = customer_id
-        invs = _paginated_get('customer_invoices', params=invs_params, token=token)
+        invs = _paginated_get('customer_invoices', params=invs_params, token=token,
+                              company_id=customer_id if is_firm else None)
 
         # VENTES via API INTERNE comptable (cookies) : endpoint UI réel
         # /accountants/customer_invoices — contient TOUT (externe + imports
@@ -1258,7 +1370,8 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
             sinvs_params = {'limit': 100}
             if customer_id:
                 sinvs_params['company_id'] = customer_id
-            sinvs = _paginated_get('supplier_invoices', params=sinvs_params, token=token)
+            sinvs = _paginated_get('supplier_invoices', params=sinvs_params, token=token,
+                                   company_id=customer_id if is_firm else None)
             result['factures_fournisseurs'] = [{
                 'id': s.get('id'), 'numero': s.get('invoice_number') or s.get('supplier_invoice_number') or s.get('reference') or '',
                 'montant_ttc': _pl_montant(s, 'total_with_tax', 'amount', 'amount_with_tax'),
@@ -1290,7 +1403,8 @@ def get_dossier_pennylane_data(dossier, token: str = None, force_refresh: bool =
                 txs_params = {'limit': 100}
                 if customer_id:
                     txs_params['company_id'] = customer_id
-                txs = _paginated_get('transactions', params=txs_params, token=token)
+                txs = _paginated_get('transactions', params=txs_params, token=token,
+                                     company_id=customer_id if is_firm else None)
                 result['transactions'] = [{
                     'id': t.get('id'), 'date': t.get('transaction_date') or t.get('date'),
                     'libelle': t.get('label') or '', 'montant': _pl_montant(t, 'amount', 'amount_with_tax', 'value'),

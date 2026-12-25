@@ -383,13 +383,15 @@ def _pennylane_stats(dossiers_pl):
 _PL_TEST_CACHE = {'token': None, 'ts': 0.0, 'res': None}
 
 
-def _pl_test_connexion_cached(token):
+def _pl_test_connexion_cached(token, firm=False):
     """Test de connexion Pennylane mis en cache 10 min : evite un appel HTTP externe a chaque ouverture de la page."""
     import time
-    from app.integrations.pennylane import test_connexion
+    from app.integrations.pennylane import test_connexion, test_connexion_firm
+    fn = test_connexion_firm if firm else test_connexion
     if (_PL_TEST_CACHE['res'] is None or _PL_TEST_CACHE['token'] != token
+            or _PL_TEST_CACHE.get('firm') != firm
             or time.time() - _PL_TEST_CACHE['ts'] > 600):
-        _PL_TEST_CACHE.update(token=token, ts=time.time(), res=test_connexion(token))
+        _PL_TEST_CACHE.update(token=token, ts=time.time(), res=fn(token), firm=firm)
     return _PL_TEST_CACHE['res']
 
 
@@ -399,7 +401,8 @@ def pennylane_page():
     """Page de configuration et statut de l'intégration Pennylane.
        Admin : configuration complète + vue globale.
        Manager : vue limitée aux dossiers de SES équipes (lecture seule)."""
-    from app.integrations.pennylane import get_pennylane_token
+    from app.integrations.pennylane import (get_pennylane_token, get_pennylane_firm_token,
+                                           get_pennylane_effective_token)
     is_admin = current_user.role == 'admin'
     # Membre : lecture seule sur SES dossiers (collaborateur = lui-même)
     read_only = current_user.role == 'membre'
@@ -440,11 +443,13 @@ def pennylane_page():
     regimes = sorted({(d.regime_tva or '').strip() for d in dossiers_pl if (d.regime_tva or '').strip()})
 
     token = get_pennylane_token()
-    configured = bool(token)
+    firm_token = get_pennylane_firm_token()
+    effective_token = get_pennylane_effective_token()
+    configured = bool(effective_token)
     test_result = None
     if configured and is_admin:
         try:
-            test_result = _pl_test_connexion_cached(token)
+            test_result = _pl_test_connexion_cached(firm_token or token, firm=bool(firm_token))
         except Exception:
             test_result = {'ok': False, 'message': 'Erreur lors du test de connexion.'}
     # Dernier passage de la synchro TVA (auto ou manuel) — carte admin
@@ -496,7 +501,9 @@ def pennylane_page():
                            total_dossiers=len(dossiers_pl),
                            stats=stats, nb_a_traiter=nb_a_traiter, retard_ids=retard_ids,
                            collaborateurs=collaborateurs, regimes=regimes,
-                           token_masque=('••••' + token[-4:]) if configured and len(token) > 4 else ('••••' if configured else ''))
+                           firm_configured=bool(firm_token),
+                           firm_token_masque=('••••' + firm_token[-4:]) if firm_token and len(firm_token) > 4 else ('••••' if firm_token else ''),
+                           token_masque=('••••' + token[-4:]) if token and len(token) > 4 else ('••••' if token else ''))
 
 
 @app.route('/pennylane/data')
@@ -557,13 +564,26 @@ def pennylane_marquer_traite(dossier_id):
 @app.route('/pennylane/config', methods=['POST'])
 @login_required
 def pennylane_config():
-    """Sauvegarde le token Pennylane et teste la connexion."""
+    """Sauvegarde le token Pennylane (Company API) et teste la connexion."""
     if current_user.role != 'admin':
         return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
     token = (request.form.get('api_token') or '').strip()
     from app.integrations.pennylane import save_pennylane_token, test_connexion
     save_pennylane_token(token)
     result = test_connexion(token) if token else {'ok': False, 'message': 'Token effacé.'}
+    return jsonify(result)
+
+
+@app.route('/pennylane/config/firm', methods=['POST'])
+@login_required
+def pennylane_config_firm():
+    """Sauvegarde le token API Firm (cabinet) et teste la connexion."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    token = (request.form.get('firm_token') or '').strip()
+    from app.integrations.pennylane import save_pennylane_firm_token, test_connexion_firm
+    save_pennylane_firm_token(token)
+    result = test_connexion_firm(token) if token else {'ok': False, 'message': 'Token Firm effacé.'}
     return jsonify(result)
 
 
@@ -1188,8 +1208,8 @@ def pennylane_probe():
             # --- BANQUE : fallback externe (ce que verrait l'app si interne échoue) ---
             try:
                 _tok = None
-                from app.integrations.pennylane import get_pennylane_token as _gpt
-                _tok = _gpt()
+                from app.integrations.pennylane import get_pennylane_effective_token as _getok
+                _tok = _getok()
                 _ext = []
                 _pg = 1
                 while _pg <= 3:

@@ -36,6 +36,8 @@
                         <span class="text-tertiary small"><i class="bi bi-building me-1"></i>{{ dossier.intitule }}</span>
                         {% if data.source_token == 'dossier' %}
                         <span class="pl-token-chip"><i class="bi bi-key me-1"></i>Token dédié</span>
+                        {% elif data.source_token == 'firm' %}
+                        <span class="pl-token-chip"><i class="bi bi-building-gear me-1"></i>Token Firm</span>
                         {% else %}
                         <span class="pl-token-chip muted"><i class="bi bi-globe me-1"></i>Token global</span>
                         {% endif %}

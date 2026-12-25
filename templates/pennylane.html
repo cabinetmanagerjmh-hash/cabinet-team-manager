@@ -85,8 +85,41 @@
     </summary>
     <div class="pl-config-body">
         <p class="text-tertiary small mb-4">
-            Renseignez votre token <strong>Company API</strong> Pennylane pour connecter votre cabinet.
-            Générez-le dans Pennylane : <em>Paramètres → Intégrations → API → Créer un token</em>.
+            Deux types de token Pennylane sont acceptés. Le token <strong>API Firm</strong> (cabinet) couvre
+            toutes les sociétés du portefeuille et <strong>remplace la Company API</strong> : un seul token,
+            pas besoin d'en générer un par société. Le token <strong>Company API</strong> reste utile pour
+            une société isolée.
+        </p>
+
+        <div class="mb-4">
+            <h5 class="mb-2"><i class="bi bi-building-gear me-1"></i>Token API Firm (cabinet)</h5>
+            <p class="text-tertiary small mb-2">
+                Générez-le dans Pennylane : <em>Paramètres du cabinet → Firm Tokens → Generate an API Token</em>
+                (scope <code>companies:readonly</code> minimum). Avec ce token, Orbit liste tout le portefeuille
+                et agit sur chaque société via l'en-tête <code>X-Company-Id</code>.
+            </p>
+            <div id="plFirmStatus" class="mb-2"></div>
+            <form id="plFirmConfigForm" onsubmit="savePlFirmConfig(event)">
+                <div class="mb-2">
+                    <label class="form-label-premium" for="plFirmToken">Token API Firm</label>
+                    <input type="password" name="firm_token" id="plFirmToken" class="input-premium"
+                           placeholder="pl_fr_..." value="" autocomplete="off">
+                    {% if firm_configured %}
+                    <small class="text-tertiary">Token Firm actuel : <code>{{ firm_token_masque }}</code> (laissez vide pour conserver)</small>
+                    {% endif %}
+                </div>
+                <button type="submit" class="btn-premium btn-premium-primary btn-press">
+                    <i class="bi bi-plug me-1"></i>Enregistrer & tester le token Firm
+                </button>
+            </form>
+        </div>
+
+        <hr class="my-4">
+
+        <h5 class="mb-2"><i class="bi bi-building me-1"></i>Token Company API (société)</h5>
+        <p class="text-tertiary small mb-2">
+            Token d'une seule société. Générez-le dans Pennylane : <em>Paramètres → Intégrations → API → Créer un token</em>.
+            Ignoré dès qu'un token API Firm est configuré.
         </p>
         <div id="plStatus" class="mb-3"></div>
         <form id="plConfigForm" onsubmit="savePlConfig(event)">
@@ -94,7 +127,7 @@
                 <label class="form-label-premium">Token API Pennylane</label>
                 <input type="password" name="api_token" id="plToken" class="input-premium"
                        placeholder="pl_o_..." value="" autocomplete="off">
-                {% if configured %}
+                {% if token_masque %}
                 <small class="text-tertiary">Token actuel : <code>{{ token_masque }}</code> (laissez vide pour conserver)</small>
                 {% endif %}
             </div>
@@ -530,6 +563,28 @@ function savePlConfig(e) {
         .then(r => r.json())
         .then(d => showPl(d.message || 'OK', d.ok))
         .catch(err => showPl('Erreur réseau: ' + err.message, false))
+        .finally(function() { btn.innerHTML = original; btn.disabled = false; });
+}
+function showPlFirm(msg, ok) {
+    var el = document.getElementById('plFirmStatus');
+    if (!el) return;
+    el.innerHTML = ok
+        ? '<div class="p-3 rounded-3 u-pill-ok">' +
+          '<i class="bi bi-check-circle-fill me-2 u-txt-ok"></i>' + msg + '</div>'
+        : '<div class="p-3 rounded-3 u-pill-bad">' +
+          '<i class="bi bi-x-circle-fill me-2 u-txt-bad"></i>' + msg + '</div>';
+}
+function savePlFirmConfig(e) {
+    e.preventDefault();
+    var btn = e.target.querySelector('button[type=submit]');
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Connexion...';
+    btn.disabled = true;
+    var fd = new FormData(e.target);
+    fetch('/pennylane/config/firm', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => showPlFirm(d.message || 'OK', d.ok))
+        .catch(err => showPlFirm('Erreur réseau: ' + err.message, false))
         .finally(function() { btn.innerHTML = original; btn.disabled = false; });
 }
 // --- Nettoyage du collage : l'utilisateur voit tout de suite ce qui a été compris ---

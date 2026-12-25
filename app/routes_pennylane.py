@@ -1087,6 +1087,275 @@ def pennylane_tva_sync_selected():
                      'erreurs': erreurs[:10], 'auto_associes': auto_associes})
 
 
+@app.route('/pennylane/portefeuille/analyser', methods=['POST'])
+@login_required
+def pennylane_portefeuille_analyser():
+    """Sonde « Portefeuille » : rejoue l'appel collé depuis le navigateur et
+    décrit la structure renvoyée (clients, champs, pagination), sans jamais
+    exposer les cookies de session."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    payload = request.get_json(silent=True) or request.form
+    texte = (payload.get('requete') or '').strip()
+    if not texte:
+        return jsonify({'ok': False,
+                        'message': 'Colle d\'abord l\'appel du Portefeuille (Copier comme cURL).'}), 400
+    if len(texte) > 3_000_000:
+        return jsonify({'ok': False,
+                        'message': 'Collage trop volumineux — limite 3 Mo.'}), 413
+    from app.integrations.pl_portefeuille import analyser
+    return jsonify(analyser(texte))
+
+
+_PORTEFEUILLE_CLE = 'PENNYLANE_PORTEFEUILLE'
+_PORTEFEUILLE_CHAMPS = ('pl_id', 'nom', 'client_code', 'numero_propose', 'siren',
+                        'regime_tva', 'frequence_tva', 'regime_fiscale',
+                        'forme_juridique')
+
+
+def _sauver_portefeuille(lignes, meta):
+    """Enregistre le portefeuille récupéré : plus besoin de recoller le collage
+    à la prochaine visite."""
+    from app.models import AppSetting
+    obj = {
+        'quand': datetime.utcnow().isoformat(timespec='seconds') + 'Z',
+        'total': len(lignes),
+        'pages': meta.get('pages'),
+        'origine': meta.get('origine'),
+        'erreurs': (meta.get('erreurs') or [])[:20],
+        'societes': [{**{k: l.get(k) for k in _PORTEFEUILLE_CHAMPS},
+                      'collab_pl': l.get('collab_pl')} for l in lignes],
+    }
+    try:
+        row = AppSetting.query.filter_by(cle=_PORTEFEUILLE_CLE).first()
+        if row is None:
+            row = AppSetting(cle=_PORTEFEUILLE_CLE)
+            db.session.add(row)
+        row.valeur = json.dumps(obj, ensure_ascii=False)
+        row.type_valeur = 'json'
+        row.service = 'pennylane'
+        db.session.commit()
+        return obj
+    except Exception:
+        db.session.rollback()
+        return None
+
+
+def _charger_portefeuille():
+    from app.models import AppSetting
+    row = AppSetting.query.filter_by(cle=_PORTEFEUILLE_CLE).first()
+    if not row or not row.valeur:
+        return None
+    try:
+        obj = json.loads(row.valeur)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get('societes'), list):
+        return None
+    return obj
+
+
+def _enrichir_portefeuille(lignes):
+    """Rapproche chaque société des dossiers et des utilisateurs actuels."""
+    from app.models import User
+    users = User.query.order_by(User.nom.asc()).all()
+    par_email = {(u.email or '').lower(): u for u in users}
+    dossiers = Dossier.query.with_entities(
+        Dossier.id, Dossier.numero_dossier, Dossier.pennylane_customer_id,
+        Dossier.siren).all()
+    par_pl = {d.pennylane_customer_id: d for d in dossiers if d.pennylane_customer_id}
+    par_siren = {d.siren: d for d in dossiers if d.siren}
+    numeros = {d.numero_dossier for d in dossiers}
+
+    for ligne in lignes:
+        cp = ligne.get('collab_pl') or {}
+        u = par_email.get((cp.get('email') or '').lower())
+        ligne['collab_id'] = u.id if u else None
+        ligne['collab_jmh'] = u.nom_complet() if u else ''
+        ex = par_pl.get(str(ligne.get('pl_id'))) or (
+            par_siren.get(ligne.get('siren')) if ligne.get('siren') else None)
+        ligne['existe_id'] = ex.id if ex else None
+        ligne['existe_numero'] = ex.numero_dossier if ex else None
+        ligne['numero_manquant'] = not ligne.get('numero_propose')
+        ligne['numero_occupe'] = bool(ligne.get('numero_propose')
+                                      and ligne['numero_propose'] in numeros)
+    return users
+
+
+@app.route('/pennylane/portefeuille/etat', methods=['GET'])
+@login_required
+def pennylane_portefeuille_etat():
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    obj = _charger_portefeuille()
+    if not obj:
+        return jsonify({'ok': True, 'enregistre': False})
+    return jsonify({'ok': True, 'enregistre': True, 'quand': obj.get('quand'),
+                    'total': obj.get('total'), 'pages': obj.get('pages'),
+                    'erreurs': len(obj.get('erreurs') or [])})
+
+
+def _slug_portefeuille(nom):
+    import re as _re
+    import unicodedata
+    s = unicodedata.normalize('NFKD', nom or '')
+    s = ''.join(c for c in s if not unicodedata.combining(c))
+    return _re.sub(r'[^A-Za-z0-9]+', ' ', s).strip().upper()[:50]
+
+
+@app.route('/pennylane/portefeuille/firm', methods=['POST'])
+@login_required
+def pennylane_portefeuille_firm():
+    """Charge le portefeuille depuis l'API Firm (sans session web ni cURL)."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    from app.integrations.pennylane import (get_pennylane_firm_token,
+                                            list_companies,
+                                            test_connexion_firm)
+    from app.integrations.pl_portefeuille import normaliser_societes
+    firm_tok = (get_pennylane_firm_token() or '').strip()
+    if not firm_tok:
+        return jsonify({'ok': False,
+                        'message': "Token API Firm non configuré — renseigne-le dans "
+                                   "« Token API Firm » ci-dessus."})
+    societes = list_companies(token=firm_tok)
+    if not societes:
+        test = test_connexion_firm(firm_tok)
+        return jsonify({'ok': False,
+                        'message': test.get('message')
+                        if not test.get('ok') else "L'API Firm n'a renvoyé aucune société."})
+    lignes = normaliser_societes(societes)
+    if not lignes:
+        return jsonify({'ok': False, 'message': 'Réponse API Firm illisible.'})
+    for ligne in lignes:
+        if not ligne.get('numero_propose') and ligne.get('nom'):
+            ligne['numero_propose'] = _slug_portefeuille(ligne['nom'])
+    pages = max(1, (len(societes) + 999) // 1000)
+    meta_in = {'pages': pages, 'origine': 'api_firm', 'erreurs': []}
+    obj = _sauver_portefeuille(lignes, meta_in)
+    meta = obj or {'quand': None, 'total': len(lignes), **meta_in}
+    users = _enrichir_portefeuille(lignes)
+    return jsonify({'ok': True, 'total': len(lignes), 'pages': meta.get('pages'),
+                    'origine': meta.get('origine'), 'erreurs': meta.get('erreurs'),
+                    'snapshot': {'quand': meta.get('quand'),
+                                 'total': meta.get('total') or len(lignes),
+                                 'pages': meta.get('pages')},
+                    'societes': lignes,
+                    'users': [{'id': u.id, 'label': u.nom_complet()} for u in users]})
+
+
+@app.route('/pennylane/portefeuille/apercu', methods=['POST'])
+@login_required
+def pennylane_portefeuille_apercu():
+    """Récupère tout le portefeuille Pennylane (ou recharge l'enregistrement)
+    et prépare l'aperçu d'import : numéro proposé, régime TVA/fiscal déduit,
+    collaborateur JMH rapproché par e-mail, dossiers déjà présents."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    payload = request.get_json(silent=True) or request.form
+    texte = (payload.get('requete') or '').strip()
+
+    if texte:
+        if len(texte) > 3_000_000:
+            return jsonify({'ok': False, 'message': 'Collage trop volumineux — limite 3 Mo.'}), 413
+        from app.integrations.pl_portefeuille import (normaliser_societes,
+                                                      recuperer_portefeuille)
+        res = recuperer_portefeuille(texte)
+        if not res.get('ok'):
+            return jsonify(res)
+        lignes = normaliser_societes(res['societes'])
+        obj = _sauver_portefeuille(lignes, res)
+        meta = obj or {'quand': None, 'total': len(lignes),
+                       'pages': res.get('pages'), 'origine': res.get('origine'),
+                       'erreurs': res.get('erreurs')}
+    else:
+        obj = _charger_portefeuille()
+        if not obj:
+            return jsonify({'ok': False,
+                            'message': "Aucun portefeuille enregistré pour "
+                                       "l'instant — colle le collage et clique "
+                                       "« Charger le portefeuille »."})
+        lignes = obj['societes']
+        meta = obj
+
+    users = _enrichir_portefeuille(lignes)
+    return jsonify({'ok': True, 'total': len(lignes), 'pages': meta.get('pages'),
+                    'origine': meta.get('origine'), 'erreurs': meta.get('erreurs'),
+                    'snapshot': {'quand': meta.get('quand'),
+                                 'total': meta.get('total') or len(lignes),
+                                 'pages': meta.get('pages')},
+                    'societes': lignes,
+                    'users': [{'id': u.id, 'label': u.nom_complet()} for u in users]})
+
+
+@app.route('/pennylane/portefeuille/importer', methods=['POST'])
+@login_required
+def pennylane_portefeuille_importer():
+    """Crée en lot les dossiers validés dans l'aperçu (admin)."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False, 'message': 'Accès réservé aux administrateurs.'}), 403
+    import re as _re
+    payload = request.get_json(silent=True) or {}
+    lignes = payload.get('lignes') or []
+    if not isinstance(lignes, list) or not lignes:
+        return jsonify({'ok': False, 'message': 'Aucune ligne à importer.'}), 400
+    if len(lignes) > 2000:
+        return jsonify({'ok': False, 'message': 'Maximum 2000 dossiers par import.'}), 400
+
+    from app.models import User
+    existants_num = {n for (n,) in Dossier.query.with_entities(Dossier.numero_dossier).all()}
+    existants_pl = {p for (p,) in Dossier.query.with_entities(
+        Dossier.pennylane_customer_id).all() if p}
+    users = {u.id: u for u in User.query.all()}
+    tva_ok = {'mensuel': 'mensuelle', 'trimestriel': 'trimestrielle',
+              'annuel': 'annuelle', 'exonere': None}
+
+    crees, erreurs, numeros_vus = 0, [], set()
+    for i, ligne in enumerate(lignes, 1):
+        if not isinstance(ligne, dict):
+            erreurs.append(f'ligne {i} : format invalide')
+            continue
+        numero = str(ligne.get('numero') or '').strip()
+        intitule = str(ligne.get('intitule') or '').strip()
+        pl_id = str(ligne.get('pl_id') or '').strip()
+        if not numero or not intitule or not pl_id:
+            erreurs.append(f'ligne {i} : numéro, intitulé ou id Pennylane manquant')
+            continue
+        if len(numero) > 50:
+            erreurs.append(f'{numero} : numéro trop long (50 caractères max)')
+            continue
+        if numero in numeros_vus or numero in existants_num:
+            erreurs.append(f'{numero} : numéro déjà utilisé')
+            continue
+        if pl_id in existants_pl:
+            erreurs.append(f'{numero} : société déjà liée à un dossier')
+            continue
+        collab = users.get(ligne.get('collab_id'))
+        regime_tva = ligne.get('regime_tva') if ligne.get('regime_tva') in tva_ok else None
+        regime_fiscale = ligne.get('regime_fiscale') if ligne.get('regime_fiscale') in ('IS', 'IRPP') else 'IS'
+        db.session.add(Dossier(
+            numero_dossier=numero,
+            intitule=intitule[:200],
+            collaborateur_id=collab.id if collab else None,
+            equipe_id=collab.equipe_id if collab else None,
+            regime_tva=regime_tva,
+            frequence_tva=tva_ok.get(regime_tva),
+            regime_fiscale=regime_fiscale,
+            forme_juridique=(str(ligne.get('forme_juridique') or '').strip()[:20] or None),
+            siren=(_re.sub(r'\D', '', str(ligne.get('siren') or '')) or None),
+            pennylane_customer_id=pl_id,
+        ))
+        numeros_vus.add(numero)
+        crees += 1
+
+    try:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'ok': False, 'message': f'Échec de l\'import : {e}'}), 500
+    return jsonify({'ok': True, 'crees': crees, 'erreurs': erreurs})
+
+
 @app.route('/pennylane/probe', methods=['GET', 'POST'])
 @login_required
 def pennylane_probe():

@@ -242,3 +242,92 @@ def test_page_pennylane_affiche_champ_firm(admin_client, flask_app, monkeypatch)
         assert '••••1234' in html
     finally:
         rp._PL_TEST_CACHE.update(token=None, ts=0.0, res=None, firm=False)
+
+
+def _nettoyer_portefeuille(flask_app, dossier_ids=()):
+    from app import db
+    from app.models import AppSetting, Dossier
+    with flask_app.app_context():
+        AppSetting.query.filter_by(cle='PENNYLANE_PORTEFEUILLE').delete()
+        for did in dossier_ids:
+            d = db.session.get(Dossier, did)
+            if d is not None:
+                db.session.delete(d)
+        db.session.commit()
+
+
+def test_portefeuille_firm_reserve_admin(membre_client):
+    r = membre_client.post('/pennylane/portefeuille/firm', json={})
+    assert r.status_code == 403
+
+
+def test_portefeuille_firm_sans_token(admin_client, flask_app):
+    r = admin_client.post('/pennylane/portefeuille/firm', json={})
+    assert r.status_code == 200
+    j = r.get_json()
+    assert j['ok'] is False
+    assert 'Firm' in j['message']
+
+
+def test_portefeuille_firm_charge_importe_et_lie_a_pennylane(admin_client, flask_app,
+                                                              monkeypatch):
+    from app import db
+    from app.integrations import pennylane as pl
+    from app.models import Dossier
+    import app.routes_pennylane as rp
+
+    societes = [
+        {'id': 9001, 'name': 'Firm Alpha', 'client_code': 'FA01', 'siren': '111222333'},
+        {'id': 9002, 'name': 'Firm Beta', 'siren': None},
+    ]
+    monkeypatch.setattr(pl, 'list_companies', lambda token=None: societes)
+    crees_ids = []
+    try:
+        with flask_app.app_context():
+            pl.save_pennylane_firm_token('firm-tok')
+        d = admin_client.post('/pennylane/portefeuille/firm', json={}).get_json()
+        assert d['ok'] is True
+        assert d['total'] == 2 and d['origine'] == 'api_firm'
+        s0, s1 = d['societes']
+        assert s0['pl_id'] == 9001 and s0['numero_propose'] == 'FA01'
+        assert s1['numero_propose'] == 'FIRM BETA'
+        assert d['snapshot']['quand']
+
+        imp = admin_client.post('/pennylane/portefeuille/importer', json={'lignes': [
+            {'pl_id': s['pl_id'], 'numero': s['numero_propose'], 'intitule': s['nom'],
+             'collab_id': s['collab_id'], 'regime_tva': s['regime_tva'],
+             'regime_fiscale': s['regime_fiscale'], 'forme_juridique': s['forme_juridique'],
+             'siren': s['siren']} for s in d['societes']
+        ]}).get_json()
+        assert imp['ok'] is True and imp['crees'] == 2
+
+        with flask_app.app_context():
+            doss = Dossier.query.filter(Dossier.pennylane_customer_id.in_(
+                ['9001', '9002'])).all()
+            crees_ids = [x.id for x in doss]
+            assert len(crees_ids) == 2
+            for x in doss:
+                assert x.pennylane_api_token is None
+
+            calls = []
+
+            def fake_get(url, headers=None, params=None, timeout=None, **kw):
+                calls.append({'url': url, 'headers': dict(headers or {})})
+                return _Resp(200, {'items': [], 'has_more': False})
+
+            monkeypatch.setattr(pl.requests, 'get', fake_get)
+            monkeypatch.setattr(pl, '_fetch_accountant_customer_invoices', lambda *a, **k: [])
+            monkeypatch.setattr(pl, '_fetch_internal_transactions', lambda *a, **k: [])
+            monkeypatch.setattr(pl, '_detecter_nouveaux_items', lambda *a, **k: [])
+            dossier = Dossier.query.filter_by(pennylane_customer_id='9001').first()
+            pl.invalidate_dossier_cache(dossier.id)
+            res = pl.get_dossier_pennylane_data(dossier, force_refresh=True)
+            pl.invalidate_dossier_cache(dossier.id)
+        assert res['ok'] is True and res['source_token'] == 'firm'
+        assert calls
+        assert all(c['headers'].get('X-Company-Id') == '9001' for c in calls)
+    finally:
+        _nettoyer_portefeuille(flask_app, crees_ids)
+        rp_has = getattr(rp, '_PL_TEST_CACHE', None)
+        if rp_has is not None:
+            rp_has.update(token=None, ts=0.0, res=None, firm=False)

@@ -1995,3 +1995,562 @@ function plRefreshData(silent) {
 </style>
 {% endblock %}
 
+{% if is_admin %}
+<details class="pl-config card-premium animate-fade-in-up stagger-3" id="plPortefeuilleCard">
+    <summary class="pl-config-summary">
+        <i class="bi bi-people pl-config-icon"></i>
+        <h4 class="pl-config-title">Import du portefeuille clients</h4>
+        <span class="badge badge-tertiary">Sonde</span>
+        <i class="bi bi-chevron-down pl-config-chev"></i>
+    </summary>
+    <div class="pl-config-body">
+        <p class="text-tertiary small mb-3">
+            Récupère la liste des clients du cabinet pour créer les dossiers dans l'app sans
+            saisie manuelle. Deux sources : <strong>l'API Firm</strong> (token Firm, sans session
+            web — les dossiers créés sont liés automatiquement à Pennylane) ou la page
+            <strong>Portefeuille</strong> lue avec ta session web (ajoute collaborateur, régime
+            TVA et forme juridique). Le portefeuille chargé est enregistré : « Reprendre le
+            portefeuille enregistré » suffit à la visite suivante.
+        </p>
+        <div class="d-flex gap-2 flex-wrap align-items-center mb-3">
+            <button type="button" class="btn-premium btn-premium-primary btn-press" onclick="plChargerPortefeuilleFirm(this)">
+                <i class="bi bi-building-gear me-1"></i>Importer depuis l'API Firm
+            </button>
+            <span class="small text-tertiary">Liste complète des sociétés via le token Firm (scope <code>companies:readonly</code>).</span>
+        </div>
+        <div class="p-2 rounded-3 mb-3 small u-pill-neutral">
+            <div><i class="bi bi-1-circle me-1"></i>Dans Pennylane, ouvre <strong>Portefeuille</strong>.</div>
+            <div><i class="bi bi-2-circle me-1"></i><strong>F12 → onglet Réseau</strong>, recharge la page (F5).</div>
+            <div><i class="bi bi-3-circle me-1"></i>Clic droit → <strong>Copier → « Tout copier comme cURL »</strong>, puis colle ci-dessous : l'app repère elle-même le bon appel parmi les centaines du collage.</div>
+            <div class="mt-1 text-tertiary"><i class="bi bi-lightbulb me-1"></i>Pas besoin de trouver « la » bonne requête : le collage complet contient aussi la session, donc l'analyse fonctionne même si les cookies enregistrés ont expiré.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label-premium" for="plPortefeuilleRequete">Appel du Portefeuille</label>
+            <textarea id="plPortefeuilleRequete" class="form-control" rows="4"
+                      style="background:var(--bg-card);color:var(--text);border:1px solid var(--border-color);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;"
+                      placeholder="Colle ici la commande cURL seule, ou tout le collage « Tout copier comme cURL » (plusieurs centaines d'appels)."></textarea>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn-premium btn-premium-primary btn-press" onclick="plAnalyserPortefeuille(this)">
+                <i class="bi bi-search me-1"></i>Analyser l'appel
+            </button>
+            <button type="button" class="btn-premium btn-premium-primary btn-press" onclick="plChargerPortefeuille(this)">
+                <i class="bi bi-cloud-download me-1"></i>Charger le portefeuille
+            </button>
+            <button type="button" class="btn-premium btn-premium-secondary btn-press" id="plPortefeuilleReprendre"
+                    onclick="plReprendrePortefeuille(this)" disabled>
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Reprendre le portefeuille enregistré
+            </button>
+            <button type="button" class="btn-premium btn-premium-secondary btn-press" id="plPortefeuilleCopier"
+                    onclick="plCopierRapportPortefeuille()" style="display:none;">
+                <i class="bi bi-clipboard-check me-1"></i>Copier le rapport
+            </button>
+        </div>
+        <div id="plPortefeuilleEtat" class="small text-tertiary mt-2"></div>
+        <div id="plPortefeuilleResultat" class="mt-3"></div>
+        <div id="plPortefeuilleApercu" class="mt-3"></div>
+    </div>
+</details>
+{% endif %}
+
+/* ---- Sonde Portefeuille (import clients) ---- */
+var _plPortefeuilleDernier = null;
+
+function plRapportLigne(label, valeur) {
+    var div = document.createElement('div');
+    div.className = 'small mb-1';
+    var b = document.createElement('strong');
+    b.textContent = label + ' : ';
+    div.appendChild(b);
+    div.appendChild(document.createTextNode(valeur == null || valeur === '' ? '—' : String(valeur)));
+    return div;
+}
+
+function plAfficherRapportPortefeuille(out, d) {
+    out.innerHTML = '';
+    if (!d) { return; }
+    var box = document.createElement('div');
+    box.className = 'p-3 rounded-3 ' + (d.ok ? 'u-pill-neutral' : 'u-pill-bad');
+    if (d.message) {
+        var msg = document.createElement('div');
+        msg.className = 'small mb-2 ' + (d.ok ? 'u-txt-warn' : 'u-txt-bad');
+        msg.textContent = d.message;
+        box.appendChild(msg);
+    }
+    if (d.url) {
+        [
+            ['Appel retenu', d.methode + ' ' + d.url],
+            ['Statut HTTP', d.statut],
+            ['Type', d.type],
+            ['Taille', d.taille != null ? d.taille + ' octets' : null],
+            ['Liste trouvée sous', d.chemin_liste],
+            ['Nombre d\u2019éléments', d.nb_items],
+            ['Requêtes dans le collage', d.appels_du_collage],
+            ['Appels examinés', d.candidats_analyses],
+            ['Session utilisée', d.session_origine === 'collage' ? 'cookies du collage (fraîche)' : (d.session_origine || null)]
+        ].forEach(function (l) { box.appendChild(plRapportLigne(l[0], l[1])); });
+    }
+    if (d.cles_racine && d.cles_racine.length) {
+        box.appendChild(plRapportLigne('Champs à la racine', d.cles_racine.join(', ')));
+    }
+    if (d.titre) { box.appendChild(plRapportLigne('Titre de la page', d.titre)); }
+    if (d.pagination) {
+        var p = document.createElement('pre');
+        p.className = 'small mt-2 mb-0';
+        p.style.cssText = 'white-space:pre-wrap;max-height:8rem;overflow:auto;';
+        p.textContent = JSON.stringify(d.pagination, null, 1);
+        box.appendChild(p);
+    }
+    if (d.exemples && d.exemples.length) {
+        var t = document.createElement('div');
+        t.className = 'small mt-2 mb-1 fw-semibold';
+        t.textContent = 'Aperçu des premiers clients (champs reçus) :';
+        box.appendChild(t);
+        var pre = document.createElement('pre');
+        pre.className = 'small mb-0';
+        pre.style.cssText = 'white-space:pre-wrap;max-height:22rem;overflow:auto;';
+        pre.textContent = JSON.stringify(d.exemples, null, 1);
+        box.appendChild(pre);
+    }
+    if (d.essais && d.essais.length) {
+        var tl = document.createElement('div');
+        tl.className = 'small mt-2 mb-1 fw-semibold';
+        tl.textContent = 'Appels examinés :';
+        box.appendChild(tl);
+        d.essais.forEach(function (e) {
+            var ln = document.createElement('div');
+            ln.className = 'small text-tertiary';
+            ln.textContent = '• ' + (e.methode || '') + ' ' + e.url + ' → ' + (e.erreur
+                ? ('erreur ' + e.erreur)
+                : ('HTTP ' + e.statut + (e.nb_items != null ? (', ' + e.nb_items + ' éléments') : '')));
+            box.appendChild(ln);
+        });
+    }
+    out.appendChild(box);
+}
+
+function plAnalyserPortefeuille(btn) {
+    var ta = document.getElementById('plPortefeuilleRequete');
+    var out = document.getElementById('plPortefeuilleResultat');
+    var copier = document.getElementById('plPortefeuilleCopier');
+    var texte = ((ta && ta.value) || '').trim();
+    out.innerHTML = '';
+    if (!texte) {
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Colle d\u2019abord l\u2019appel du Portefeuille.'});
+        return;
+    }
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Analyse...';
+    btn.disabled = true;
+    fetch('/pennylane/portefeuille/analyser', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({requete: texte})
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        _plPortefeuilleDernier = d;
+        plAfficherRapportPortefeuille(out, d);
+        if (copier) { copier.style.display = d && d.url ? '' : 'none'; }
+    })
+    .catch(function (e) {
+        _plPortefeuilleDernier = null;
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Erreur réseau : ' + e.message});
+        if (copier) { copier.style.display = 'none'; }
+    })
+    .then(function () { btn.innerHTML = original; btn.disabled = false; });
+}
+
+function plCopierRapportPortefeuille() {
+    if (!_plPortefeuilleDernier) { return; }
+    var btn = document.getElementById('plPortefeuilleCopier');
+    var texte = JSON.stringify(_plPortefeuilleDernier, null, 2);
+    function fait() {
+        if (!btn) { return; }
+        var o = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copié';
+        setTimeout(function () { btn.innerHTML = o; }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(texte).then(fait).catch(function () {});
+    } else {
+        var t = document.createElement('textarea');
+        t.value = texte;
+        document.body.appendChild(t);
+        t.select();
+        try { document.execCommand('copy'); fait(); } catch (e) {}
+        document.body.removeChild(t);
+    }
+}
+
+/* ---- Aperçu & import du portefeuille ---- */
+var _plPF = null;
+
+function _plEl(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (txt != null) { e.textContent = txt; }
+    return e;
+}
+
+function _plOptions(sel, options, value) {
+    options.forEach(function (o) {
+        var opt = document.createElement('option');
+        opt.value = o[0];
+        opt.textContent = o[1];
+        if (String(value == null ? '' : value) === String(o[0])) { opt.selected = true; }
+        sel.appendChild(opt);
+    });
+    return sel;
+}
+
+function plChargerPortefeuille(btn) {
+    var ta = document.getElementById('plPortefeuilleRequete');
+    var out = document.getElementById('plPortefeuilleApercu');
+    var texte = ((ta && ta.value) || '').trim();
+    out.innerHTML = '';
+    if (!texte) {
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Colle d\u2019abord le collage du Portefeuille.'});
+        return;
+    }
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Lecture (1 300 sociétés, ~20 s)…';
+    btn.disabled = true;
+    fetch('/pennylane/portefeuille/apercu', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({requete: texte})
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        if (!d.ok) { plAfficherRapportPortefeuille(out, d); return; }
+        d.societes.forEach(function (s) { s._sel = false; });
+        d.frais = true;
+        d.message = 'Portefeuille enregistré dans l\u2019app — rechargeable sans recoller le collage.';
+        _plPF = d;
+        plRendrePortefeuille();
+        plEtatPortefeuille();
+    })
+    .catch(function (e) {
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Erreur réseau : ' + e.message});
+    })
+    .then(function () { btn.innerHTML = original; btn.disabled = false; });
+}
+
+function plChargerPortefeuilleFirm(btn) {
+    var out = document.getElementById('plPortefeuilleApercu');
+    out.innerHTML = '';
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Lecture API Firm…';
+    btn.disabled = true;
+    fetch('/pennylane/portefeuille/firm', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{}'
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        if (!d.ok) { plAfficherRapportPortefeuille(out, d); return; }
+        d.societes.forEach(function (s) { s._sel = false; });
+        d.message = 'Portefeuille chargé depuis l\u2019API Firm (' + d.total
+            + ' sociétés) — les dossiers créés seront liés automatiquement à Pennylane.';
+        _plPF = d;
+        plRendrePortefeuille();
+        plEtatPortefeuille();
+    })
+    .catch(function (e) {
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Erreur réseau : ' + e.message});
+    })
+    .then(function () { btn.innerHTML = original; btn.disabled = false; });
+}
+
+function plDateFr(iso) {
+    if (!iso) { return ''; }
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) { return iso; }
+    return d.toLocaleString('fr-FR', {day: '2-digit', month: '2-digit',
+                                      year: 'numeric', hour: '2-digit',
+                                      minute: '2-digit'});
+}
+
+function plEtatPortefeuille() {
+    var btn = document.getElementById('plPortefeuilleReprendre');
+    var el = document.getElementById('plPortefeuilleEtat');
+    if (!btn || !el) { return; }
+    fetch('/pennylane/portefeuille/etat', {headers: {'Accept': 'application/json'}})
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        if (!d.ok || !d.enregistre) {
+            btn.disabled = true;
+            el.textContent = 'Aucun portefeuille enregistré pour l\u2019instant.';
+            return;
+        }
+        btn.disabled = false;
+        el.textContent = 'Portefeuille enregistré le ' + plDateFr(d.quand) + ' : '
+            + d.total + ' sociétés'
+            + (d.erreurs ? ' · ' + d.erreurs + ' page(s) en échec' : '') + '.';
+    })
+    .catch(function () { btn.disabled = true; });
+}
+
+function plReprendrePortefeuille(btn) {
+    var out = document.getElementById('plPortefeuilleApercu');
+    out.innerHTML = '';
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Chargement…';
+    btn.disabled = true;
+    fetch('/pennylane/portefeuille/apercu', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{}'
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        if (!d.ok) { plAfficherRapportPortefeuille(out, d); return; }
+        d.societes.forEach(function (s) { s._sel = false; });
+        d.message = 'Portefeuille enregistré le '
+            + plDateFr((d.snapshot || {}).quand)
+            + ' — états recalculés avec les dossiers actuels.';
+        _plPF = d;
+        plRendrePortefeuille();
+    })
+    .catch(function (e) {
+        plAfficherRapportPortefeuille(out, {ok: false, message: 'Erreur réseau : ' + e.message});
+    })
+    .then(function () { btn.innerHTML = original; btn.disabled = false; });
+}
+
+plEtatPortefeuille();
+
+function plFiltrees() {
+    var f = _plPF.filtre || '';
+    var t = (_plPF.texte || '').toLowerCase();
+    return _plPF.societes.filter(function (s) {
+        var grp = s.collab_pl ? s.collab_pl.nom : '';
+        if (f && grp !== f) { return false; }
+        if (t) {
+            var hay = ((s.nom || '') + ' ' + (s.siren || '') + ' ' + (s.client_code || '') + ' ' + grp).toLowerCase();
+            if (hay.indexOf(t) === -1) { return false; }
+        }
+        return true;
+    });
+}
+
+function plRendrePortefeuille() {
+    var host = document.getElementById('plPortefeuilleApercu');
+    host.innerHTML = '';
+    if (!_plPF) { return; }
+    var soc = _plPF.societes || [];
+    var lies = soc.filter(function (s) { return s.existe_id; }).length;
+
+    var wrap = _plEl('div', 'p-3 rounded-3 u-pill-neutral');
+    wrap.appendChild(_plEl('div', 'small fw-semibold mb-1',
+        'Portefeuille Pennylane : ' + soc.length + ' sociétés (' + (_plPF.pages || 1) + ' pages)'));
+    wrap.appendChild(_plEl('div', 'small mb-2',
+        (soc.length - lies) + ' à importer · ' + lies + ' déjà liées'
+        + (_plPF.frais && _plPF.origine === 'collage' ? ' · session : cookies du collage' : '')
+        + ((_plPF.erreurs && _plPF.erreurs.length) ? (' · ' + _plPF.erreurs.length + ' page(s) en échec') : '')));
+    if (_plPF.message) {
+        wrap.appendChild(_plEl('div', 'small mb-2 u-txt-ok', _plPF.message));
+    }
+
+    var groupes = {'': 'Tous les collaborateurs'};
+    soc.forEach(function (s) {
+        var k = s.collab_pl ? s.collab_pl.nom : '';
+        if (!(k in groupes)) { groupes[k] = k + (s.collab_id ? '' : ' (\u26a0 non rapproché)'); }
+    });
+
+    var bar = _plEl('div', 'd-flex gap-2 flex-wrap align-items-end mb-2');
+    var sel = _plEl('select', 'form-select form-select-sm');
+    sel.style.maxWidth = '19rem';
+    _plOptions(sel, Object.keys(groupes).map(function (k) { return [k, groupes[k]]; }), _plPF.filtre);
+    sel.onchange = function () { _plPF.filtre = sel.value; plRendrePortefeuille(); };
+    bar.appendChild(sel);
+
+    var rech = _plEl('input', 'form-control form-control-sm');
+    rech.type = 'search';
+    rech.placeholder = 'Filtrer (société, SIREN, code)…';
+    rech.style.maxWidth = '16rem';
+    rech.value = _plPF.texte || '';
+    var timer = null;
+    rech.oninput = function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+            _plPF.texte = rech.value;
+            _plPF._refocus = true;
+            plRendrePortefeuille();
+        }, 250);
+    };
+    bar.appendChild(rech);
+
+    var visibles = plFiltrees().slice(0, _plPF.filtre ? 400 : 300);
+    var selAll = _plEl('label', 'small d-flex align-items-center gap-1 mb-0');
+    var cbAll = document.createElement('input');
+    cbAll.type = 'checkbox'; cbAll.className = 'form-check-input mt-0';
+    cbAll.onchange = function () {
+        visibles.forEach(function (s) { if (!s.existe_id) { s._sel = cbAll.checked; } });
+        plRendrePortefeuille();
+    };
+    selAll.appendChild(cbAll);
+    selAll.appendChild(document.createTextNode('tout cocher (affichés)'));
+    bar.appendChild(selAll);
+
+    var btnImp = _plEl('button', 'btn-premium btn-premium-primary btn-press btn-sm');
+    btnImp.innerHTML = '<i class="bi bi-box-arrow-in-down me-1"></i>Créer les dossiers cochés';
+    btnImp.onclick = function () { plImporterPortefeuille(btnImp); };
+    bar.appendChild(btnImp);
+    wrap.appendChild(bar);
+
+    if (!visibles.length) {
+        wrap.appendChild(_plEl('div', 'small text-tertiary', 'Aucune société pour ce filtre.'));
+        host.appendChild(wrap);
+        return;
+    }
+    if (plFiltrees().length > visibles.length) {
+        wrap.appendChild(_plEl('div', 'small text-tertiary mb-1',
+            'Affichage limité aux ' + visibles.length + ' premières sur ' + plFiltrees().length
+            + ' — affine le filtre pour voir les autres.'));
+    }
+
+    var box = _plEl('div');
+    box.style.cssText = 'max-height:60vh;overflow:auto;';
+    var tbl = _plEl('table', 'table table-sm align-middle small mb-0');
+    var thead = document.createElement('thead');
+    var trh = document.createElement('tr');
+    ['', 'N°', 'Société', 'TVA', 'Fiscal', 'Forme', 'Collaborateur JMH', 'État'].forEach(function (h) {
+        trh.appendChild(_plEl('th', 'text-tertiary fw-semibold', h));
+    });
+    thead.appendChild(trh);
+    tbl.appendChild(thead);
+    var tbody = document.createElement('tbody');
+
+    visibles.forEach(function (s) {
+        var tr = document.createElement('tr');
+        if (s.existe_id) { tr.style.opacity = '.55'; }
+
+        var td0 = document.createElement('td');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.className = 'form-check-input';
+        cb.checked = !!s._sel;
+        cb.disabled = !!s.existe_id;
+        cb.onchange = function () { s._sel = cb.checked; };
+        td0.appendChild(cb);
+        tr.appendChild(td0);
+
+        var tdN = document.createElement('td');
+        var inp = document.createElement('input');
+        inp.className = 'form-control form-control-sm';
+        inp.style.cssText = 'min-width:6.5rem;font-family:ui-monospace,Menlo,Consolas,monospace;';
+        inp.value = s.numero_propose || '';
+        inp.placeholder = 'à saisir';
+        inp.disabled = !!s.existe_id;
+        inp.oninput = function () { s.numero_propose = inp.value.trim(); };
+        tdN.appendChild(inp);
+        tr.appendChild(tdN);
+
+        var tdS = document.createElement('td');
+        tdS.appendChild(_plEl('div', 'fw-semibold', s.nom || '—'));
+        tdS.appendChild(_plEl('div', 'text-tertiary u-fs-xs', (s.siren || 'sans SIREN') + (s.client_code ? ' · ' + s.client_code : '')));
+        tr.appendChild(tdS);
+
+        var tdT = document.createElement('td');
+        _plOptions(_plEl2('select', 'form-select form-select-sm', tdT),
+            [['', '—'], ['mensuel', 'mensuel'], ['trimestriel', 'trimestriel'], ['annuel', 'annuel'], ['exonere', 'exonéré']],
+            s.regime_tva);
+        tdT.firstChild.onchange = function () { s.regime_tva = tdT.firstChild.value; };
+        tr.appendChild(tdT);
+
+        var tdF = document.createElement('td');
+        _plOptions(_plEl2('select', 'form-select form-select-sm', tdF), [['IS', 'IS'], ['IRPP', 'IRPP']], s.regime_fiscale);
+        tdF.firstChild.onchange = function () { s.regime_fiscale = tdF.firstChild.value; };
+        tr.appendChild(tdF);
+
+        var tdFor = document.createElement('td');
+        var inpF = document.createElement('input');
+        inpF.className = 'form-control form-control-sm';
+        inpF.style.minWidth = '5.5rem';
+        inpF.value = s.forme_juridique || '';
+        inpF.placeholder = 'SAS…';
+        inpF.oninput = function () { s.forme_juridique = inpF.value.trim(); };
+        tdFor.appendChild(inpF);
+        tr.appendChild(tdFor);
+
+        var tdC = document.createElement('td');
+        var selC = _plEl('select', 'form-select form-select-sm');
+        selC.style.minWidth = '11rem';
+        var opts = [['', '— ' + (s.collab_pl ? s.collab_pl.nom : 'non rattaché')]];
+        (_plPF.users || []).forEach(function (u) { opts.push([u.id, u.label]); });
+        _plOptions(selC, opts, s.collab_id);
+        selC.onchange = function () { s.collab_id = selC.value ? parseInt(selC.value, 10) : null; };
+        tdC.appendChild(selC);
+        tr.appendChild(tdC);
+
+        var tdE = document.createElement('td');
+        if (s.existe_id) {
+            tdE.appendChild(_plEl('span', 'badge badge-tertiary', 'lié · ' + (s.existe_numero || '')));
+        } else if (s.numero_occupe) {
+            tdE.appendChild(_plEl('span', 'badge badge-danger', 'n° déjà pris'));
+        } else if (!s.numero_propose) {
+            tdE.appendChild(_plEl('span', 'badge badge-tertiary', 'n° à saisir'));
+        } else {
+            tdE.appendChild(_plEl('span', 'badge badge-success', 'nouveau'));
+        }
+        tr.appendChild(tdE);
+        tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    box.appendChild(tbl);
+    wrap.appendChild(box);
+    host.appendChild(wrap);
+    if (_plPF._refocus) {
+        _plPF._refocus = false;
+        rech.focus();
+        try { rech.setSelectionRange(rech.value.length, rech.value.length); } catch (e) {}
+    }
+}
+
+function _plEl2(tag, cls, parent) {
+    var e = _plEl(tag, cls);
+    parent.appendChild(e);
+    return e;
+}
+
+function plImporterPortefeuille(btn) {
+    if (!_plPF) { return; }
+    var lignes = _plPF.societes.filter(function (s) { return s._sel && !s.existe_id; });
+    if (!lignes.length) { _plPF.message = 'Coche au moins une société à créer.'; plRendrePortefeuille(); return; }
+    var mauvais = lignes.filter(function (s) { return !s.numero_propose || s.numero_occupe; });
+    if (mauvais.length) {
+        _plPF.message = mauvais.length + ' ligne(s) sans numéro valide — corrige-les avant de créer.';
+        plRendrePortefeuille();
+        return;
+    }
+    if (!window.confirm('Créer ' + lignes.length + ' dossier(s) dans JMH Orbit ?')) { return; }
+    var original = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Création…';
+    btn.disabled = true;
+    var payload = {lignes: lignes.map(function (s) {
+        return {
+            pl_id: s.pl_id, numero: s.numero_propose, intitule: s.nom,
+            collab_id: s.collab_id, regime_tva: s.regime_tva,
+            regime_fiscale: s.regime_fiscale, forme_juridique: s.forme_juridique,
+            siren: s.siren
+        };
+    })};
+    fetch('/pennylane/portefeuille/importer', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+        if (!d.ok) { _plPF.message = 'Échec : ' + (d.message || 'inconnu'); return; }
+        lignes.forEach(function (s) { s.existe_id = -1; s.existe_numero = s.numero_propose; s._sel = false; });
+        _plPF.message = d.crees + ' dossier(s) créé(s).'
+            + ((d.erreurs && d.erreurs.length) ? (' ' + d.erreurs.length + ' refusé(s) : ' + d.erreurs.slice(0, 3).join(' ; ')) : '')
+            + ' Date limite de déclaration : reprise de Pennylane à la synchro TVA (« Synchroniser la TVA » ci-dessus, ou automatique dans l\u2019heure).';
+    })
+    .catch(function (e) { _plPF.message = 'Erreur réseau : ' + e.message; })
+    .then(function () { btn.innerHTML = original; btn.disabled = false; plRendrePortefeuille(); });
+}
+

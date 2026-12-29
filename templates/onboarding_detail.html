@@ -184,6 +184,54 @@
     </div>
     <div class="col-lg-4">
 
+        {% set pf_card, pt_card = d.progression() %}
+        {% if peut_editer and pt_card and pf_card >= pt_card %}
+        <div class="card-premium mb-3" id="obCreationCard"
+             data-dossier-id="{{ d.id }}"
+             data-app-dossier-id="{{ d.dossier_id or '' }}"
+             data-pl-customer-id="{{ d.pennylane_customer_id or '' }}"
+             data-pl-curl="{{ '1' if pl_curl_configure else '0' }}">
+            <div class="card-body-premium">
+                <h3 class="ob-phase-title mb-2"><i class="bi bi-folder-plus"></i> Création du dossier</h3>
+                <p class="text-secondary mb-3" style="font-size: .86rem;">
+                    Pipeline complet : créez le dossier JMH Orbit et la société Pennylane
+                    à partir des informations saisies dans les étapes.
+                </p>
+                <div class="d-grid gap-2">
+                    {% if d.dossier_id and d.dossier %}
+                    <a class="btn btn-sm btn-premium-outline text-start" href="{{ url_for('pennylane_dossier', dossier_id=d.dossier_id) }}">
+                        <i class="bi bi-folder2-open me-1"></i> Dossier JMH Orbit : {{ d.dossier.numero_dossier }}
+                    </a>
+                    {% else %}
+                    <button class="btn btn-sm btn-premium-outline" type="button" id="obBtnApp">
+                        <i class="bi bi-folder-plus me-1"></i> Créer dans JMH Orbit
+                    </button>
+                    {% endif %}
+                    {% if d.pennylane_customer_id %}
+                    <span class="btn btn-sm btn-premium-outline disabled text-start" aria-disabled="true">
+                        <i class="bi bi-check-circle me-1"></i> Pennylane lié : #{{ d.pennylane_customer_id }}
+                    </span>
+                    {% else %}
+                    <button class="btn btn-sm btn-premium-outline" type="button" id="obBtnPl">
+                        <i class="bi bi-box-arrow-up-right me-1"></i> Créer dans Pennylane
+                    </button>
+                    {% endif %}
+                    {% if not (d.dossier_id and d.dossier) and not d.pennylane_customer_id %}
+                    <button class="btn btn-sm btn-premium-primary" type="button" id="obBtnTout">
+                        <i class="bi bi-folder-plus me-1"></i> Créer le dossier automatiquement
+                    </button>
+                    {% endif %}
+                </div>
+                <div id="obCreerEtat" class="small text-tertiary mt-2" aria-live="polite"></div>
+                <div id="obCreerErreur" class="small text-danger mt-1 d-none" role="alert"></div>
+                <button class="btn btn-link btn-sm px-0 mt-2 text-tertiary" type="button"
+                        data-bs-toggle="modal" data-bs-target="#modalPennylane">
+                    Options Pennylane / pré-remplissage manuel
+                </button>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="card-premium mb-3">
             <div class="card-body-premium">
                 <div class="d-flex align-items-center justify-content-between mb-2">
@@ -525,10 +573,11 @@
             </div>
             <div class="modal-body">
                 <p class="mb-3" style="font-size: .9rem;">
-                    Toutes les étapes sont terminées. Pennylane s'ouvre dans une nouvelle fenêtre :
-                    connectez-vous si besoin, puis les champs seront <strong>pré-remplis automatiquement</strong>.
+                    Toutes les étapes sont terminées. La création peut se faire automatiquement
+                    si le modèle cURL est configuré ; sinon Pennylane s'ouvre dans une nouvelle fenêtre
+                    avec les champs <strong>pré-remplis par l'extension</strong>.
                 </p>
-                <div id="plEtat" class="small text-tertiary mb-2"></div>
+                <div id="plEtat" class="small text-tertiary mb-2" aria-live="polite"></div>
                 <div class="border rounded p-3">
                     <label class="form-label" for="plCustomerId">Création manuelle — identifiant Pennylane</label>
                     <div class="input-group">
@@ -537,12 +586,31 @@
                     </div>
                     <small class="text-tertiary">Sans extension : créez le dossier à la main, puis collez son identifiant.</small>
                 </div>
-                <div id="plErreur" class="text-danger small mt-2 d-none"></div>
+                {% if current_user.role == 'admin' %}
+                <details class="mt-3">
+                    <summary class="small text-tertiary">Création automatique côté serveur (admin)</summary>
+                    <p class="small text-tertiary mt-2 mb-1">
+                        Collez une requête « Copier comme cURL » de la création d'une société Pennylane.
+                        Variables : <code>{{ '{{nom}}' }}</code>, <code>{{ '{{email}}' }}</code>,
+                        <code>{{ '{{telephone}}' }}</code>, <code>{{ '{{expert_comptable}}' }}</code>…
+                    </p>
+                    <textarea class="form-control form-control-sm" id="plCurlCreate" rows="3"
+                              spellcheck="false" placeholder="curl 'https://app.pennylane.com/...' ..."></textarea>
+                    <div class="d-flex align-items-center gap-2 mt-2">
+                        <button class="btn btn-sm btn-premium-outline" type="button" id="plCurlSave">Enregistrer</button>
+                        <span id="plCurlEtat" class="small text-tertiary">{{ 'Modèle configuré' if pl_curl_configure else 'Non configuré' }}</span>
+                    </div>
+                </details>
+                {% endif %}
+                <div id="plErreur" class="text-danger small mt-2 d-none" role="alert"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-premium-outline" id="plPlusTard">Plus tard</button>
-                <button type="button" class="btn btn-premium-primary" id="plOuvrir">
+                <button type="button" class="btn btn-premium-outline" id="plOuvrir">
                     <i class="bi bi-box-arrow-up-right"></i> Ouvrir Pennylane
+                </button>
+                <button type="button" class="btn btn-premium-primary" id="plCreerTout">
+                    <i class="bi bi-folder-plus"></i> Créer le dossier
                 </button>
             </div>
         </div>
@@ -691,6 +759,7 @@
     if (!el) { return; }
     var DOSSIER_ID = el.dataset.dossierId;
     var STATUT = el.dataset.plStatut;
+    var APP_DOSSIER_ID = {{ d.dossier_id or 'null' }};
     var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
     var modal = bootstrap.Modal.getOrCreateInstance(el);
     var poll = null;
@@ -698,11 +767,34 @@
     function toast(msg, type) {
         if (window.showToast) { showToast(msg, type || 'info'); } else { console.log(msg); }
     }
-    function erreur(msg) {
-        var e = document.getElementById('plErreur');
-        e.textContent = msg; e.classList.remove('d-none');
+    function occupe(flag) {
+        ['plOuvrir', 'plCreerTout', 'plMarquer', 'plPlusTard',
+         'obBtnApp', 'obBtnPl', 'obBtnTout'].forEach(function (id) {
+            var b = document.getElementById(id);
+            if (b) { b.disabled = !!flag; }
+        });
     }
-    function etat(msg) { document.getElementById('plEtat').textContent = msg || ''; }
+    function erreur(msg) {
+        ['plErreur', 'obCreerErreur'].forEach(function (id) {
+            var e = document.getElementById(id);
+            if (!e) { return; }
+            if (msg) { e.textContent = msg; e.classList.remove('d-none'); }
+            else { e.textContent = ''; e.classList.add('d-none'); }
+        });
+    }
+    function etat(msg) {
+        ['plEtat', 'obCreerEtat'].forEach(function (id) {
+            var e = document.getElementById(id);
+            if (e) { e.textContent = msg || ''; }
+        });
+    }
+    function postJSON(url, payload) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+            body: JSON.stringify(payload || {})
+        }).then(function (r) { return r.json(); });
+    }
 
     function demarrerPolling() {
         if (poll) { return; }
@@ -724,39 +816,184 @@
         }, 3000);
     }
 
-    document.getElementById('plOuvrir').addEventListener('click', function () {
-        var btn = this; btn.disabled = true;
+    function creerApp() {
+        if (APP_DOSSIER_ID) {
+            return Promise.resolve({ ok: true, dossier_id: APP_DOSSIER_ID, deja: true });
+        }
+        return postJSON('/api/onboarding/' + DOSSIER_ID + '/dossier/creer');
+    }
+
+    function creerPennylane() {
+        etat('Création de la société Pennylane…');
+        return postJSON('/api/onboarding/' + DOSSIER_ID + '/pennylane/creer').then(function (res) {
+            if (res && res.ok) {
+                etat('Société Pennylane créée (#' + res.customer_id + ').');
+                toast('Société Pennylane créée (#' + res.customer_id + ').', 'success');
+                modal.hide();
+                setTimeout(function () { location.reload(); }, 800);
+                return res;
+            }
+            if (res && res.existe) {
+                document.getElementById('plCustomerId').value = res.existe.id;
+                erreur('Cette société existe déjà dans Pennylane (#' + res.existe.id +
+                       ') — cliquez « Marquer comme créé » pour la lier.');
+                modal.show();
+                return res;
+            }
+            etat(((res && res.message) || 'Création automatique indisponible.') +
+                 ' Cliquez sur « Ouvrir Pennylane » pour le pré-remplissage.');
+            modal.show();
+            return res;
+        });
+    }
+
+    function creerTout() {
+        occupe(true);
+        erreur('');
+        etat('Création du dossier JMH Orbit…');
+        creerApp().then(function (resApp) {
+            if (!resApp || !resApp.ok) {
+                occupe(false);
+                etat('');
+                erreur((resApp && resApp.message) || 'Création du dossier impossible.');
+                return;
+            }
+            APP_DOSSIER_ID = resApp.dossier_id;
+            if (resApp.cree !== undefined) {
+                toast(resApp.cree ? 'Dossier JMH Orbit créé.' : 'Dossier JMH Orbit relié.', 'success');
+            }
+            etat('Dossier JMH Orbit prêt — création de la société Pennylane…');
+            return creerPennylane();
+        }).catch(function () {
+            occupe(false);
+            etat('');
+            erreur('Service indisponible.');
+        }).then(function () { occupe(false); });
+    }
+
+    function creerAppSeul() {
+        if (APP_DOSSIER_ID) { return; }
+        occupe(true);
+        erreur('');
+        etat('Création du dossier JMH Orbit…');
+        creerApp().then(function (res) {
+            occupe(false);
+            if (!res || !res.ok) {
+                etat('');
+                erreur((res && res.message) || 'Création du dossier impossible.');
+                return;
+            }
+            toast(res.cree ? 'Dossier JMH Orbit créé.' : 'Dossier JMH Orbit relié.', 'success');
+            setTimeout(function () { location.reload(); }, 800);
+        }).catch(function () {
+            occupe(false); etat(''); erreur('Service indisponible.');
+        });
+    }
+
+    function creerPennylaneSeul() {
+        occupe(true);
+        erreur('');
+        creerPennylane().catch(function () {
+            occupe(false); etat(''); erreur('Service indisponible.');
+        }).then(function () { occupe(false); });
+    }
+
+    function lancerExtension() {
+        var win = window.open('about:blank', 'orbit_pennylane', 'width=1200,height=900');
+        if (!win) {
+            erreur('Fenêtre surgissante bloquée — autorisez les pop-ups pour ce site.');
+            return;
+        }
+        occupe(true);
+        erreur('');
         fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/proposer')
             .then(function (r) { return r.json(); })
             .then(function (res) {
-                btn.disabled = false;
-                if (!res || !res.ok) { erreur((res && res.message) || 'Préparation impossible.'); return; }
-                var url = res.url + '#orbit-token=' + encodeURIComponent(res.token);
-                window.open(url, 'orbit_pennylane', 'width=1200,height=900');
+                occupe(false);
+                if (!res || !res.ok) {
+                    try { win.close(); } catch (e) {}
+                    erreur((res && res.message) || 'Préparation impossible.');
+                    return;
+                }
+                modal.show();
+                win.location.href = res.url + '#orbit-token=' + encodeURIComponent(res.token);
                 demarrerPolling();
-            }).catch(function () { btn.disabled = false; erreur('Service indisponible.'); });
-    });
+            }).catch(function () {
+                occupe(false);
+                try { win.close(); } catch (e) {}
+                erreur('Service indisponible.');
+            });
+    }
 
-    document.getElementById('plMarquer').addEventListener('click', function () {
-        var cid = document.getElementById('plCustomerId').value.trim();
-        if (!cid) { erreur('Identifiant Pennylane requis.'); return; }
-        fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/confirmer', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
-            body: JSON.stringify({ customer_id: cid })
-        }).then(function (r) { return r.json(); }).then(function (res) {
-            if (!res || !res.ok) { erreur((res && res.message) || 'Erreur.'); return; }
-            modal.hide();
-            toast('Dossier Pennylane relié.', 'success');
-            setTimeout(function () { location.reload(); }, 800);
-        }).catch(function () { erreur('Service indisponible.'); });
-    });
+    var btnOuvrir = document.getElementById('plOuvrir');
+    if (btnOuvrir) { btnOuvrir.addEventListener('click', lancerExtension); }
+    var btnCreerTout = document.getElementById('plCreerTout');
+    if (btnCreerTout) { btnCreerTout.addEventListener('click', creerTout); }
+    var obBtnApp = document.getElementById('obBtnApp');
+    if (obBtnApp) { obBtnApp.addEventListener('click', creerAppSeul); }
+    var obBtnPl = document.getElementById('obBtnPl');
+    if (obBtnPl) { obBtnPl.addEventListener('click', creerPennylaneSeul); }
+    var obBtnTout = document.getElementById('obBtnTout');
+    if (obBtnTout) { obBtnTout.addEventListener('click', creerTout); }
 
-    document.getElementById('plPlusTard').addEventListener('click', function () {
-        fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/annuler', {
-            method: 'POST', headers: { 'X-CSRFToken': CSRF }
-        }).finally(function () { modal.hide(); });
-    });
+    var btnMarquer = document.getElementById('plMarquer');
+    if (btnMarquer) {
+        btnMarquer.addEventListener('click', function () {
+            var cid = document.getElementById('plCustomerId').value.trim();
+            if (!cid) { erreur('Identifiant Pennylane requis.'); return; }
+            occupe(true);
+            erreur('');
+            postJSON('/api/onboarding/' + DOSSIER_ID + '/pennylane/confirmer',
+                     { customer_id: cid })
+                .then(function (res) {
+                    occupe(false);
+                    if (!res || !res.ok) { erreur((res && res.message) || 'Erreur.'); return; }
+                    modal.hide();
+                    toast('Dossier Pennylane relié.', 'success');
+                    setTimeout(function () { location.reload(); }, 800);
+                }).catch(function () {
+                    occupe(false); erreur('Service indisponible.');
+                });
+        });
+    }
+
+    var btnPlusTard = document.getElementById('plPlusTard');
+    if (btnPlusTard) {
+        btnPlusTard.addEventListener('click', function () {
+            fetch('/api/onboarding/' + DOSSIER_ID + '/pennylane/annuler', {
+                method: 'POST', headers: { 'X-CSRFToken': CSRF }
+            }).finally(function () { modal.hide(); });
+        });
+    }
+
+    var btnCurl = document.getElementById('plCurlSave');
+    if (btnCurl) {
+        btnCurl.addEventListener('click', function () {
+            var ta = document.getElementById('plCurlCreate');
+            var txt = (ta ? ta.value : '').trim();
+            var st = document.getElementById('plCurlEtat');
+            btnCurl.disabled = true;
+            postJSON('/api/onboarding/pennylane/curl-create', { curl: txt })
+                .then(function (res) {
+                    btnCurl.disabled = false;
+                    if (!res || !res.ok) {
+                        st.textContent = (res && res.message) || 'Erreur.';
+                        st.className = 'small text-danger';
+                        return;
+                    }
+                    st.textContent = res.configure ? 'Modèle enregistré.' : 'Modèle effacé.';
+                    st.className = 'small text-success';
+                    if (ta) { ta.value = ''; }
+                    var card = document.getElementById('obCreationCard');
+                    if (card) { card.dataset.plCurl = res.configure ? '1' : '0'; }
+                    toast(res.configure ? 'Modèle cURL enregistré.' : 'Modèle cURL effacé.', 'success');
+                }).catch(function () {
+                    btnCurl.disabled = false;
+                    st.textContent = 'Service indisponible.';
+                    st.className = 'small text-danger';
+                });
+        });
+    }
 
     if (STATUT === 'propose') { modal.show(); }
 })();

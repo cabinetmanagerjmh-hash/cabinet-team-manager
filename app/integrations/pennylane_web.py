@@ -573,10 +573,12 @@ def _alerter_session(message: str):
 
 def sync_checklist_tva() -> dict:
     """Boucle sur tous les dossiers reliés à Pennylane :
-    1. stocke le statut PL brut dans TvaStatutPennylane (tableau de suivi, affichage grille)
-    2. remplit ChecklistEntry pour les déclarations faites DANS Pennylane
+    1. reprend l'échéance réelle de Pennylane dans date_limite_declaration
+       (indispensable pour les dossiers importés du Portefeuille, sans date) ;
+    2. stocke le statut PL brut dans TvaStatutPennylane (tableau de suivi, affichage grille)
+    3. remplit ChecklistEntry pour les déclarations faites DANS Pennylane
        (vat_returns avec statut filed/paid) — jamais les périodes 'to_do' ;
-    3. neutralise les forçages manuels sur les périodes connues de PL (la synchro fait foi).
+    4. neutralise les forçages manuels sur les périodes connues de PL (la synchro fait foi).
 
     Priorité : la SYNCHRO fait foi sur les dossiers reliés (écrase les saisies manuelles
     antérieures — cf. demande utilisateur).
@@ -605,6 +607,8 @@ def sync_checklist_tva() -> dict:
     taches_liees = 0
     dossiers_ok = 0
     dossiers_vides = 0
+    dates_maj = 0          # dossiers dont la date limite a été reprise de Pennylane
+    a_replanifier = []     # dossiers dont la date limite a changé -> tâches réalignées
     sans_tva = []          # dossiers dont le régime TVA est absent côté Pennylane (422)
     vides_noms = []        # dossiers où Pennylane répond mais sans aucune période
     erreurs = []
@@ -667,6 +671,26 @@ def sync_checklist_tva() -> dict:
             dossiers_vides += 1
             vides_noms.append(d.numero_dossier)
             continue  # rien à écrire, mais l'appel a réussi
+
+        # --- 0. Date limite de déclaration reprise de Pennylane ---
+        # Chaque déclaration Pennylane porte sa deadline légale : on garde celle
+        # la plus proche d'aujourd'hui pour fixer le jour de référence du dossier.
+        _echeances = []
+        for _vr in (res['vat_returns'] + res['future_vat_returns']):
+            _dl = _vr.get('deadline')
+            if not _dl:
+                continue
+            try:
+                _echeances.append(datetime.strptime(str(_dl)[:10], '%Y-%m-%d').date())
+            except (TypeError, ValueError):
+                continue
+        if _echeances and d.date_limite_declaration is None:
+            # Uniquement quand la date manque (dossiers importés du Portefeuille) :
+            # une date déjà saisie n'est jamais écrasée.
+            ref_pl = min(_echeances, key=lambda x: abs((x - date.today()).days))
+            d.date_limite_declaration = ref_pl
+            dates_maj += 1
+            a_replanifier.append(d)
 
         # --- 1. Miroir brut dans TvaStatutPennylane (toutes périodes, tout statut) ---
         per_connues = set()
@@ -748,6 +772,18 @@ def sync_checklist_tva() -> dict:
                 current_app.logger.warning(f"Liaison auto-sync->taches {d.numero_dossier}: {_lk_e}")
 
     db.session.commit()
+
+    # Aligne les tâches fiscales sur la nouvelle date limite (make_task est
+    # idempotent : il déplace l'échéance du mois, sans toucher aux statuts).
+    if a_replanifier:
+        from ..tva_scheduler import planifier_impots_dossier
+        for d in a_replanifier:
+            try:
+                planifier_impots_dossier(d)
+            except Exception as e:
+                db.session.rollback()
+                erreurs.append(f"{d.numero_dossier}: réalignement des tâches échoué — {e}")
+
     msg = (f"{dossiers_ok}/{len(dossiers)} dossier(s) synchronisé(s) — "
            f"{statuts_ecrits} statut(s) Pennylane enregistré(s) "
            f"(visibles dans la grille : pastille colorée au coin des cases — vert = acceptée, "
@@ -772,6 +808,10 @@ def sync_checklist_tva() -> dict:
                 f"régime de TVA configuré) : {_noms}.")
     if en_retard:
         msg += f" ⚠️ {en_retard} déclaration(s) EN RETARD (non saisie(s) dans Pennylane, échéance dépassée)."
+
+    if dates_maj:
+        msg += (f" 📅 {dates_maj} date(s) limite de déclaration reprise(s) de "
+                f"Pennylane (tâches fiscales réalignées).")
 
     if auto_associes:
         msg += f" 🔗 {auto_associes} dossier(s) auto-associé(s) via API Company (token du dossier)."
@@ -800,7 +840,7 @@ def sync_checklist_tva() -> dict:
 
     return {'ok': succes, 'synces': synced, 'statuts': statuts_ecrits,
             'en_retard': en_retard, 'dossiers_ok': dossiers_ok,
-            'dossiers_total': len(dossiers),
+            'dossiers_total': len(dossiers), 'dates_maj': dates_maj,
             'bloques': bloques, 'abandonne': abandonne,
             'auto_associes': auto_associes,
             'sans_tva': sans_tva, 'sans_periode': vides_noms,
@@ -889,3 +929,107 @@ def test_web_session(customer_id: str = None) -> dict:
     if res.get('diagnostic'):
         out['diagnostic'] = res['diagnostic']
     return out
+
+
+# ---------------------------------------------------------------------------
+# Maintien de session (keep-alive) — planificateur EXTERNE
+# ---------------------------------------------------------------------------
+# Render free endort l'instance après ~15 min sans trafic : sans appels
+# réguliers, le remember-token et les cookies Cloudflare finissent par expirer.
+# Le cron externe (GitHub Actions, /cron/pennylane toutes les 20 min) appelle
+# cette fonction pour faire « rouler » la session : `fetch_vat_forms` fusionne
+# déjà les Set-Cookie de chaque réponse et les persiste (max 1x / 10 min).
+
+KEEPALIVE_KEY = 'PENNYLANE_WEB_KEEPALIVE'
+
+
+def _save_keepalive(etat: dict):
+    """Trace du dernier ping (affichable + lisible par le cron). Jamais de cookie ici."""
+    import json as _json
+    from app import db
+    from app.models import AppSetting
+    try:
+        payload = _json.dumps({**etat, 'quand': datetime.utcnow().strftime('%d/%m/%Y %H:%M')},
+                              ensure_ascii=False)
+        s = AppSetting.query.filter_by(cle=KEEPALIVE_KEY).first()
+        if not s:
+            s = AppSetting(cle=KEEPALIVE_KEY, valeur=payload, type_valeur='json',
+                           service='pennylane')
+            db.session.add(s)
+        else:
+            s.valeur = payload
+        db.session.commit()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def etat_keepalive() -> dict:
+    """Dernier ping de maintien de session ({} si jamais lancé)."""
+    try:
+        import json as _json
+        from app.models import AppSetting
+        s = AppSetting.query.filter_by(cle=KEEPALIVE_KEY).first()
+        if s and s.valeur:
+            return _json.loads(s.valeur)
+    except Exception:
+        pass
+    return {}
+
+
+def _compagnie_de_test() -> str:
+    """Pennylane customer_id d'un dossier relié (cible du ping) ou ''."""
+    try:
+        from app.models import Dossier
+        d = (Dossier.query
+             .filter(Dossier.pennylane_customer_id.isnot(None),
+                     Dossier.pennylane_customer_id != '')
+             .order_by(Dossier.id).first())
+        return (getattr(d, 'pennylane_customer_id', '') or '').strip() if d else ''
+    except Exception:
+        return ''
+
+
+def keepalive_session_web() -> dict:
+    """Un appel authentifié léger pour garder la session web vivante.
+
+    Statuts possibles : 'ok', 'limite' (418/429 transitoire, session a priori
+    valide), 'expiree' (cookies morts → alerte email UNIQUEMENT à la transition
+    ok → expiree), 'non_configuree', 'erreur'.
+    """
+    _load_from_db()
+    if not _pl_session_cookies:
+        etat = {'ok': False, 'statut': 'non_configuree',
+                'message': 'Session web Pennylane non configurée.'}
+        _save_keepalive(etat)
+        return etat
+    cid = _compagnie_de_test()
+    if not cid:
+        etat = {'ok': False, 'statut': 'non_configuree',
+                'message': 'Aucun dossier relié à Pennylane (rien à pinger).'}
+        _save_keepalive(etat)
+        return etat
+
+    today = date.today()
+    res = fetch_vat_forms(cid, period_start=today.replace(day=1).isoformat(),
+                          period_end=today.isoformat())
+    msg = res.get('message') or ''
+    if res.get('ok') or res.get('dossier_ignore'):
+        # 422 « dossier ignoré » : la session fonctionne, c'est la company qui refuse.
+        etat = {'ok': True, 'statut': 'ok', 'company': cid,
+                'message': 'Session web active — cookies renouvelés.'}
+    elif 'limite temporairement' in msg:
+        etat = {'ok': True, 'statut': 'limite', 'company': cid,
+                'message': msg[:300]}
+    else:
+        etat = {'ok': False, 'statut': 'expiree', 'company': cid,
+                'message': (msg or 'Session web Pennylane expirée.')[:300]}
+        if (etat_keepalive() or {}).get('statut') != 'expiree':
+            _alerter_session(
+                'Le maintien automatique de la session Pennylane a échoué : '
+                + etat['message']
+                + " Recolle des cookies frais depuis app.pennylane.com (page Intégration).")
+    _save_keepalive(etat)
+    return etat

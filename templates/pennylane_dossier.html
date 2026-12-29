@@ -31,7 +31,7 @@
             <div class="d-flex align-items-center gap-3">
                 <span class="pl-header-icon"><i class="bi bi-plug"></i></span>
                 <div>
-                    <h2 class="mb-1" style="font-size:1.35rem;font-weight:700;">Pennylane — {{ dossier.numero_dossier }}</h2>
+                    <h2 class="mb-1" style="font-size:1.35rem;font-weight:600;">Pennylane — {{ dossier.numero_dossier }}</h2>
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <span class="text-tertiary small"><i class="bi bi-building me-1"></i>{{ dossier.intitule }}</span>
                         {% if data.source_token == 'dossier' %}
@@ -195,20 +195,20 @@
 <style>
 /* ================= HEADER ================= */
 .pl-header { margin-bottom: 1.75rem; }
-.pl-breadcrumb { font-size: .78rem; color: var(--text-tertiary); display: flex; align-items: center; gap: 6px; }
+.pl-breadcrumb { font-size: .8125rem; color: var(--text-tertiary); display: flex; align-items: center; gap: 6px; }
 .pl-breadcrumb a { color: var(--text-tertiary); text-decoration: none; }
 .pl-breadcrumb a:hover { color: var(--orange-text); }
-.pl-breadcrumb .bi-chevron-right { font-size: .6rem; opacity: .5; }
+.pl-breadcrumb .bi-chevron-right { font-size: .75rem; opacity: .5; }
 .pl-breadcrumb .active { color: var(--text-primary); font-weight: 600; }
 .pl-header-icon {
     width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0;
-    background: linear-gradient(135deg, rgba(31,106,136,.18), rgba(31,106,136,.08));
-    border: 1px solid rgba(31,106,136,.25);
+    background: var(--orange-subtle);
+    border: 1px solid color-mix(in srgb, var(--amber) 25%, transparent);
     display: flex; align-items: center; justify-content: center;
     color: var(--orange-text); font-size: 1.25rem;
 }
 .pl-token-chip {
-    font-size: .68rem; font-weight: 600; padding: 2px 9px; border-radius: 20px;
+    font-size: .75rem; font-weight: 600; padding: 2px 9px; border-radius: 6px;
     background: var(--success-bg); color: var(--success);
 }
 .pl-token-chip.muted { background: rgba(148,163,184,.12); color: var(--text-tertiary); }
@@ -278,7 +278,7 @@
 }
 .pl-seg.active i { color: var(--orange-text); }
 .pl-seg-cnt {
-    font-size: .7rem; font-weight: 700; padding: 1px 8px; border-radius: 20px;
+    font-size: .75rem; font-weight: 600; padding: 1px 8px; border-radius: 6px;
     background: rgba(148,163,184,.15); color: var(--text-tertiary);
 }
 .pl-seg.active .pl-seg-cnt { background: var(--orange-subtle); color: var(--orange-text); }
@@ -307,7 +307,7 @@
 }
 .pl-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .pl-tab-cnt {
-    font-size: .68rem; font-weight: 700; padding: 1px 8px; border-radius: 20px;
+    font-size: .75rem; font-weight: 600; padding: 1px 8px; border-radius: 6px;
     background: rgba(148,163,184,.15); color: var(--text-tertiary);
 }
 .pl-tab-cnt.orange { background: var(--orange-subtle); color: var(--orange-text); }
@@ -355,7 +355,7 @@
 /* — Badges statut — */
 .pl-status {
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 3px 11px; border-radius: 20px; font-size: .72rem; font-weight: 600; white-space: nowrap;
+    padding: 3px 11px; border-radius: 6px; font-size: .75rem; font-weight: 600; white-space: nowrap;
 }
 .pl-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pl-status.ok { background: var(--success-bg); color: var(--success); }
@@ -367,20 +367,19 @@
 /* — Badges nature — */
 .pl-nature {
     display: inline-flex; align-items: center; gap: 5px;
-    padding: 3px 10px; border-radius: 20px; font-size: .68rem; font-weight: 600; white-space: nowrap;
+    padding: 3px 10px; border-radius: 6px; font-size: .75rem; font-weight: 600; white-space: nowrap;
 }
-.pl-nature i { font-size: .75rem; }
+.pl-nature i { font-size: .875rem; }
 .pl-nature.vente { background: var(--orange-subtle); color: var(--orange-text); }
 .pl-nature.achat { background: var(--warning-bg); color: var(--warning); }
 .pl-nature.banque { background: rgba(59,130,246,.1); color: #6ea8fe; }
-.pl-new-chip {
-    font-size: .58rem; font-weight: 700; padding: 1px 6px; border-radius: 12px;
-    background: var(--orange-subtle); color: var(--orange-text);
-    border: 1px solid rgba(31,106,136,.35); letter-spacing: .5px;
+.pl-new-dot {
+    display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+    background: currentColor;
 }
 
 .pl-doc-title { font-size: .82rem; font-weight: 500; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-cell-date { color: var(--text-tertiary); font-size: .78rem; white-space: nowrap; }
+.pl-cell-date { color: var(--text-tertiary); font-size: .8125rem; white-space: nowrap; }
 .pl-cell-amount { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: .8rem; white-space: nowrap; }
 .pl-devise { color: var(--text-tertiary); font-weight: 400; margin-left: 2px; }
 .pl-cell-action { white-space: nowrap; }
@@ -393,7 +392,7 @@
 .pl-btns { display: inline-flex; gap: 2px; margin-left: 5px; vertical-align: middle; }
 .pl-btns button {
     border: none; background: transparent; cursor: pointer;
-    font-size: .78rem; padding: 3px 7px; border-radius: 7px;
+    font-size: .8125rem; padding: 3px 7px; border-radius: 7px;
     opacity: .55; transition: all .15s;
 }
 .pl-btns button:hover { opacity: 1; background: var(--bg-card-hover); }
@@ -403,7 +402,7 @@
 /* — Vide — */
 .pl-empty { text-align: center; padding: 3.25rem 1rem; }
 .pl-empty i { font-size: 2.4rem; color: var(--text-tertiary); opacity: .35; }
-.pl-empty p { margin-top: .65rem; font-weight: 650; margin-bottom: 2px; }
+.pl-empty p { margin-top: .65rem; font-weight: 600; margin-bottom: 2px; }
 .pl-empty small { color: var(--text-tertiary); }
 
 /* — Footer — */
@@ -414,7 +413,7 @@
 }
 .pl-footer-left, .pl-footer-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .pl-footer-filter {
-    padding: 2px 10px; border-radius: 14px; font-size: .7rem;
+    padding: 2px 10px; border-radius: 6px; font-size: .75rem;
     background: rgba(31,106,136,.08); color: var(--orange-text);
 }
 .pl-footer-right span { display: inline-flex; align-items: center; gap: 5px; }
@@ -489,7 +488,7 @@ function plRowHtml(l) {
     return `<tr class="pl-row${nw}" data-nature="${l.n}" data-ftab="${l.f}" data-ajout="${esc((l.ad || '').replace(' ', 'T'))}">
         <td class="pl-th-check">${l.id && !PL_READ_ONLY ? `<input type="checkbox" class="pl-check" value="${l.id}" onchange="updateBulkBar()">` : ''}</td>
         <td><span class="pl-status ${PL_FTAB_CLS[l.f] || 'todo'}"><span class="pl-status-dot"></span>${esc(l.sf || '—')}</span></td>
-        <td><span class="pl-nature ${l.n}"><i class="bi ${PL_NATURE_ICON[l.n] || ''}"></i>${PL_NATURE_LABEL[l.n] || l.n}${l.nw ? ' <span class="pl-new-chip">NEW</span>' : ''}</span></td>
+        <td><span class="pl-nature ${l.n}"><i class="bi ${PL_NATURE_ICON[l.n] || ''}"></i>${PL_NATURE_LABEL[l.n] || l.n}${l.nw ? '<span class="pl-new-dot" title="Nouveau"></span>' : ''}</span></td>
         <td><div class="pl-doc-title" title="${esc(l.num)}">${esc(String(l.num || '').slice(0, 46))}${String(l.num || '').length > 46 ? '…' : ''}</div></td>
         <td class="pl-cell-date">${esc(l.d || '—')}</td>
         <td class="pl-cell-date">${esc((l.ad || '').slice(0, 10) || '—')}</td>

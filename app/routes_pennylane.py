@@ -493,8 +493,18 @@ def pennylane_page():
         except Exception as _e:
             app.logger.warning(f'pennylane auto-check: {_e}')
 
+    # État du maintien automatique de session (cron externe toutes les 20 min)
+    pl_keepalive = None
+    if is_admin:
+        try:
+            from app.integrations.pennylane_web import etat_keepalive
+            pl_keepalive = etat_keepalive() or None
+        except Exception:
+            pl_keepalive = None
+
     return render_template('pennylane.html', configured=configured, test_result=test_result,
                            pl_last_sync=pl_last_sync, pl_auto_check=pl_auto_check,
+                           pl_keepalive=pl_keepalive,
                            is_admin=is_admin, read_only=read_only,
                            dossiers_associes=dossiers_associes, dossiers_non_associes=dossiers_non_associes,
                            par_equipe=par_equipe, equipes_list=equipes_list,
@@ -1122,6 +1132,8 @@ def _sauver_portefeuille(lignes, meta):
         'total': len(lignes),
         'pages': meta.get('pages'),
         'origine': meta.get('origine'),
+        'sources': meta.get('sources'),
+        'session_origine': meta.get('session_origine'),
         'erreurs': (meta.get('erreurs') or [])[:20],
         'societes': [{**{k: l.get(k) for k in _PORTEFEUILLE_CHAMPS},
                       'collab_pl': l.get('collab_pl')} for l in lignes],
@@ -1192,6 +1204,7 @@ def pennylane_portefeuille_etat():
         return jsonify({'ok': True, 'enregistre': False})
     return jsonify({'ok': True, 'enregistre': True, 'quand': obj.get('quand'),
                     'total': obj.get('total'), 'pages': obj.get('pages'),
+                    'sources': obj.get('sources'),
                     'erreurs': len(obj.get('erreurs') or [])})
 
 
@@ -1201,6 +1214,37 @@ def _slug_portefeuille(nom):
     s = unicodedata.normalize('NFKD', nom or '')
     s = ''.join(c for c in s if not unicodedata.combining(c))
     return _re.sub(r'[^A-Za-z0-9]+', ' ', s).strip().upper()[:50]
+
+
+def _fusionner_portefeuille(lignes, source, meta_in):
+    """Fusionne les lignes d'une source ('api_firm' ou 'web') avec le
+    portefeuille enregistré puis sauvegarde la liste combinée."""
+    from app.integrations.pl_portefeuille import fusionner_societes
+    existant = _charger_portefeuille()
+    base = existant.get('societes') if existant else []
+    sources = dict((existant or {}).get('sources') or {})
+    if not sources and existant and existant.get('origine'):
+        sources[existant.get('origine')] = len(base)
+    fusion, ajoutes = fusionner_societes(base, lignes, ecraser=(source == 'web'))
+    for ligne in fusion:
+        if not ligne.get('numero_propose') and ligne.get('nom'):
+            ligne['numero_propose'] = _slug_portefeuille(ligne['nom'])
+    fusion.sort(key=lambda l: (l.get('nom') or '').lower())
+    sources[source] = len(lignes)
+    sources = {k: v for k, v in sources.items() if v}
+    pages = max(int(meta_in.get('pages') or 1),
+                int((existant or {}).get('pages') or 1))
+    erreurs = list((existant or {}).get('erreurs') or [])
+    for e in meta_in.get('erreurs') or []:
+        if e not in erreurs:
+            erreurs.append(e)
+    meta = {'pages': pages,
+            'origine': '+'.join(sorted(sources)) or source,
+            'sources': sources,
+            'session_origine': meta_in.get('session_origine'),
+            'erreurs': erreurs[:20]}
+    obj = _sauver_portefeuille(fusion, meta)
+    return fusion, (obj or {'quand': None, 'total': len(fusion), **meta}), ajoutes
 
 
 @app.route('/pennylane/portefeuille/firm', methods=['POST'])
@@ -1227,16 +1271,13 @@ def pennylane_portefeuille_firm():
     lignes = normaliser_societes(societes)
     if not lignes:
         return jsonify({'ok': False, 'message': 'Réponse API Firm illisible.'})
-    for ligne in lignes:
-        if not ligne.get('numero_propose') and ligne.get('nom'):
-            ligne['numero_propose'] = _slug_portefeuille(ligne['nom'])
     pages = max(1, (len(societes) + 999) // 1000)
     meta_in = {'pages': pages, 'origine': 'api_firm', 'erreurs': []}
-    obj = _sauver_portefeuille(lignes, meta_in)
-    meta = obj or {'quand': None, 'total': len(lignes), **meta_in}
+    lignes, meta, ajoutes = _fusionner_portefeuille(lignes, 'api_firm', meta_in)
     users = _enrichir_portefeuille(lignes)
     return jsonify({'ok': True, 'total': len(lignes), 'pages': meta.get('pages'),
                     'origine': meta.get('origine'), 'erreurs': meta.get('erreurs'),
+                    'sources': meta.get('sources'), 'ajoutes': ajoutes,
                     'snapshot': {'quand': meta.get('quand'),
                                  'total': meta.get('total') or len(lignes),
                                  'pages': meta.get('pages')},
@@ -1264,10 +1305,10 @@ def pennylane_portefeuille_apercu():
         if not res.get('ok'):
             return jsonify(res)
         lignes = normaliser_societes(res['societes'])
-        obj = _sauver_portefeuille(lignes, res)
-        meta = obj or {'quand': None, 'total': len(lignes),
-                       'pages': res.get('pages'), 'origine': res.get('origine'),
-                       'erreurs': res.get('erreurs')}
+        meta_in = {'pages': res.get('pages'), 'origine': 'web',
+                   'erreurs': res.get('erreurs') or [],
+                   'session_origine': res.get('origine')}
+        lignes, meta, ajoutes = _fusionner_portefeuille(lignes, 'web', meta_in)
     else:
         obj = _charger_portefeuille()
         if not obj:
@@ -1277,10 +1318,14 @@ def pennylane_portefeuille_apercu():
                                        "« Charger le portefeuille »."})
         lignes = obj['societes']
         meta = obj
+        ajoutes = 0
 
     users = _enrichir_portefeuille(lignes)
     return jsonify({'ok': True, 'total': len(lignes), 'pages': meta.get('pages'),
                     'origine': meta.get('origine'), 'erreurs': meta.get('erreurs'),
+                    'sources': meta.get('sources'),
+                    'session_origine': meta.get('session_origine'),
+                    'ajoutes': ajoutes,
                     'snapshot': {'quand': meta.get('quand'),
                                  'total': meta.get('total') or len(lignes),
                                  'pages': meta.get('pages')},
@@ -1309,8 +1354,15 @@ def pennylane_portefeuille_importer():
     users = {u.id: u for u in User.query.all()}
     tva_ok = {'mensuel': 'mensuelle', 'trimestriel': 'trimestrielle',
               'annuel': 'annuelle', 'exonere': None}
+    try:
+        collab_defaut = users.get(int(payload.get('collab_defaut_id') or 0))
+    except (TypeError, ValueError):
+        collab_defaut = None
+    tva_defaut = payload.get('regime_tva_defaut')
+    if tva_defaut not in tva_ok:
+        tva_defaut = None
 
-    crees, erreurs, numeros_vus = 0, [], set()
+    crees, erreurs, numeros_vus, nouveaux = 0, [], set(), []
     for i, ligne in enumerate(lignes, 1):
         if not isinstance(ligne, dict):
             erreurs.append(f'ligne {i} : format invalide')
@@ -1330,10 +1382,15 @@ def pennylane_portefeuille_importer():
         if pl_id in existants_pl:
             erreurs.append(f'{numero} : société déjà liée à un dossier')
             continue
-        collab = users.get(ligne.get('collab_id'))
-        regime_tva = ligne.get('regime_tva') if ligne.get('regime_tva') in tva_ok else None
+        try:
+            collab = users.get(int(ligne.get('collab_id') or 0)) or collab_defaut
+        except (TypeError, ValueError):
+            collab = collab_defaut
+        regime_tva = ligne.get('regime_tva')
+        if regime_tva not in tva_ok:
+            regime_tva = tva_defaut
         regime_fiscale = ligne.get('regime_fiscale') if ligne.get('regime_fiscale') in ('IS', 'IRPP') else 'IS'
-        db.session.add(Dossier(
+        dossier = Dossier(
             numero_dossier=numero,
             intitule=intitule[:200],
             collaborateur_id=collab.id if collab else None,
@@ -1344,7 +1401,9 @@ def pennylane_portefeuille_importer():
             forme_juridique=(str(ligne.get('forme_juridique') or '').strip()[:20] or None),
             siren=(_re.sub(r'\D', '', str(ligne.get('siren') or '')) or None),
             pennylane_customer_id=pl_id,
-        ))
+        )
+        db.session.add(dossier)
+        nouveaux.append(dossier)
         numeros_vus.add(numero)
         crees += 1
 
@@ -1353,7 +1412,21 @@ def pennylane_portefeuille_importer():
     except Exception as e:
         db.session.rollback()
         return jsonify({'ok': False, 'message': f'Échec de l\'import : {e}'}), 500
-    return jsonify({'ok': True, 'crees': crees, 'erreurs': erreurs})
+
+    planifies = 0
+    try:
+        from app.tva_scheduler import planifier_impots_dossier
+        for d in nouveaux:
+            try:
+                planifier_impots_dossier(d)
+                planifies += 1
+            except Exception as e:
+                app.logger.warning('Planification import %s : %s', d.numero_dossier, e)
+                db.session.rollback()
+    except Exception as e:
+        app.logger.warning('Planification import : %s', e)
+    return jsonify({'ok': True, 'crees': crees, 'planifies': planifies,
+                    'erreurs': erreurs})
 
 
 @app.route('/pennylane/probe', methods=['GET', 'POST'])

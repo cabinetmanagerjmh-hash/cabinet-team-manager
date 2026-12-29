@@ -19,7 +19,7 @@ from werkzeug.security import generate_password_hash
 from . import app, db
 from .models import (OnboardingDossier, OnboardingEtape, OnboardingDepart,
                      OnboardingMail, OnboardingActionMail, AnnuaireCategorie,
-                     FicheAnnuaire, AppSetting, User, Notification)
+                     FicheAnnuaire, AppSetting, User, Notification, Dossier)
 from .onboarding_steps import (ONBOARDING_ETAPES, ONBOARDING_PHASES,
                                ONBOARDING_CODES, etapes_pour_type,
                                etape_label, TYPES_DOSSIER)
@@ -541,7 +541,8 @@ def onboarding_detail(dossier_id):
                            mail_labels=mail_labels, membres_actifs=membres_actifs,
                            categories_annuaire=categories_annuaire,
                            types=TYPES_DOSSIER, peut_editer=_peut_editer(),
-                           pl_statut=d.pennylane_sync_statut or 'jamais')
+                           pl_statut=d.pennylane_sync_statut or 'jamais',
+                           pl_curl_configure=bool(_get_curl_create()))
 
 
 @app.route('/onboarding/<int:dossier_id>/maj', methods=['POST'])
@@ -1157,6 +1158,33 @@ def onboarding_modele():
 # Pont Pennylane (livraison 1) — pré-remplissage via extension, sans écrire
 # dans Pennylane côté serveur.
 # ---------------------------------------------------------------------------
+
+def _get_curl_create():
+    from .integrations.pl_onboarding import get_curl_create
+    return get_curl_create()
+
+
+def _marquer_liaison_pennylane(d, customer_id, user_id=None):
+    """Enregistre le customer_id sur l'onboarding, le dossier lié et l'étape."""
+    cid = str(customer_id)
+    d.pennylane_customer_id = cid
+    d.pennylane_sync_statut = 'cree'
+    d.pennylane_sync_le = datetime.utcnow()
+    st = d.etape('dossier_pennylane')
+    if st is not None and not st.est_fait:
+        st.date_fait = date.today()
+        st.fait_par_id = user_id
+    if d.dossier_id:
+        doss = db.session.get(Dossier, d.dossier_id)
+        if doss is not None:
+            doss.pennylane_customer_id = cid
+
+
+def _pipeline_complet(d):
+    faites, total = d.progression()
+    return bool(total) and faites >= total
+
+
 @app.route('/api/onboarding/<int:dossier_id>/pennylane/proposer', methods=['GET'])
 @login_required
 def api_pennylane_proposer(dossier_id):
@@ -1260,15 +1288,122 @@ def api_pennylane_confirmer(dossier_id):
         resp.status_code = 400
         return _cors_pl(resp)
 
-    d.pennylane_customer_id = customer_id
-    d.pennylane_sync_statut = 'cree'
-    d.pennylane_sync_le = datetime.utcnow()
-    st = d.etape('dossier_pennylane')
-    if st is not None and not st.est_fait:
-        st.date_fait = date.today()
-        st.fait_par_id = obj.get('user_id') if obj else (current_user.id if editeur else None)
+    _marquer_liaison_pennylane(
+        d, customer_id,
+        obj.get('user_id') if obj else current_user.id if editeur else None)
     db.session.commit()
     if obj is not None:
         charger_jeton(token, consommer=True)     # usage unique
     resp = jsonify({'ok': True, 'customer_id': customer_id, 'statut': 'cree'})
     return _cors_pl(resp)
+
+@app.route('/api/onboarding/<int:dossier_id>/dossier/creer', methods=['POST'])
+@login_required
+def api_onboarding_dossier_creer(dossier_id):
+    """Crée le dossier métier JMH Orbit à partir des infos de l'onboarding."""
+    if not _peut_editer():
+        return jsonify({'ok': False, 'message': 'Réservé aux managers et admins.'}), 403
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    if not _pipeline_complet(d):
+        return jsonify({'ok': False,
+                        'message': 'Toutes les étapes doivent être terminées.'}), 400
+    from .onboarding_dossier import creer_ou_lier_dossier
+    try:
+        dossier, cree = creer_ou_lier_dossier(d, createur=current_user)
+    except ValueError as e:
+        return jsonify({'ok': False, 'message': str(e)}), 400
+    except Exception as e:
+        app.logger.error('Création dossier onboarding %s : %s', d.id, e)
+        db.session.rollback()
+        return jsonify({'ok': False,
+                        'message': 'Échec de la création du dossier.'}), 500
+    return jsonify({'ok': True, 'cree': cree, 'dossier_id': dossier.id,
+                    'numero_dossier': dossier.numero_dossier,
+                    'intitule': dossier.intitule,
+                    'url': url_for('pennylane_dossier', dossier_id=dossier.id)})
+
+
+@app.route('/api/onboarding/<int:dossier_id>/pennylane/creer', methods=['POST'])
+@login_required
+def api_pennylane_creer(dossier_id):
+    """Création côté serveur (livraison 2) avec repli sur l'extension."""
+    if not _peut_editer():
+        return jsonify({'ok': False, 'message': 'Réservé aux managers et admins.'}), 403
+    d = db.session.get(OnboardingDossier, dossier_id)
+    if d is None:
+        abort(404)
+    if d.pennylane_customer_id:
+        return jsonify({'ok': True, 'mode': 'deja',
+                        'customer_id': d.pennylane_customer_id,
+                        'statut': d.pennylane_sync_statut or 'cree'})
+    if not _pipeline_complet(d):
+        return jsonify({'ok': False,
+                        'message': 'Toutes les étapes doivent être terminées.'}), 400
+
+    from .integrations.pl_onboarding import (
+        construire_payload, get_curl_create, chercher_societe_existante,
+        executer_creation_serveur)
+    payload = construire_payload(d)
+    d.pennylane_payload = json.dumps(payload, ensure_ascii=False)
+    d.pennylane_sync_le = datetime.utcnow()
+
+    doublon = chercher_societe_existante(payload.get('raison_sociale')
+                                         or payload.get('nom'))
+    if doublon is not None:
+        d.pennylane_sync_statut = 'propose'
+        db.session.commit()
+        return jsonify({'ok': False, 'existe': doublon, 'fallback': 'lier',
+                        'message': "Une société Pennylane porte déjà ce nom."})
+
+    curl = get_curl_create()
+    if not curl:
+        d.pennylane_sync_statut = 'propose'
+        db.session.commit()
+        return jsonify({'ok': False, 'fallback': 'extension',
+                        'message': "Création serveur non configurée — "
+                                   "pré-remplissage par extension."})
+
+    res = executer_creation_serveur(payload, curl)
+    if not res.get('ok'):
+        d.pennylane_sync_statut = 'propose'
+        db.session.commit()
+        resp = {'ok': False, 'fallback': 'extension',
+                'message': res.get('message')
+                or 'Création serveur indisponible.'}
+        if res.get('statut') is not None:
+            resp['http'] = res.get('statut')
+        return jsonify(resp)
+
+    _marquer_liaison_pennylane(d, res['customer_id'], current_user.id)
+    db.session.commit()
+    return jsonify({'ok': True, 'mode': 'serveur',
+                    'customer_id': str(res['customer_id']), 'statut': 'cree'})
+
+
+@app.route('/api/onboarding/pennylane/curl-create', methods=['POST'])
+@login_required
+def api_pennylane_curl_create():
+    """Enregistre (admin) le modèle cURL de création de société Pennylane."""
+    if current_user.role != 'admin':
+        return jsonify({'ok': False,
+                        'message': 'Réservé aux administrateurs.'}), 403
+    from .integrations.pl_onboarding import set_curl_create, parser_curl
+    data = request.get_json(silent=True) or {}
+    texte = (data.get('curl') if 'curl' in data
+             else request.form.get('curl') or '').strip()
+    if texte:
+        req = parser_curl(texte)
+        if not req:
+            return jsonify({'ok': False,
+                            'message': 'Commande cURL illisible.'}), 400
+        if not (req.get('url') or '').startswith('https://app.pennylane.com/'):
+            return jsonify({'ok': False,
+                            'message': "L'URL doit pointer vers app.pennylane.com."}), 400
+        if (req.get('method') or '').upper() != 'POST':
+            return jsonify({'ok': False,
+                            'message': 'Le modèle doit être une requête POST.'}), 400
+    set_curl_create(texte)
+    return jsonify({'ok': True, 'configure': bool(texte)})
+

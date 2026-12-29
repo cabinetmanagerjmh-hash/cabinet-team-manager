@@ -1052,3 +1052,98 @@ label.form-label {
 }
 .accordion-button:not(.collapsed) { background: var(--amber-soft) !important; color: var(--amber-deep) !important; }
 .accordion-body { font-size: .86rem; color: var(--ink-2); }
+
+/* ============================================================
+   REFONTE 2026-12 — LOGIN « ORBIT PREMIUM AFFINÉ »
+   Bloc additif et scopé à body.orbit-premium (login.html uniquement).
+   La scène 3D « ORBIT DOCKING » et la structure HTML NE SONT PAS touchées.
+   Pour annuler : supprimer uniquement ce bloc.
+   ============================================================ */
+html body.orbit-premium {
+  --l-card-bg: rgba(12,13,15,.88);
+  --l-card-border: rgba(255,255,255,.09);
+  --l-input-border: rgba(255,255,255,.11);
+  --l-text-dim: #9aa0aa;
+  --l-accent: #FF8C00;
+  --l-accent-2: #FFA149;
+}
+html[data-theme="light"] body.orbit-premium {
+  --l-card-bg: #fafafb;
+  --l-card-border: #e3e5e9;
+  --l-input-border: #dcdfe4;
+  --l-text-dim: #676f7c;
+}
+
+/* Carte : verre plus net, anneau régulier, profondeur maitrisée */
+html body.orbit-premium .login-card {
+  background: var(--l-card-bg) !important;
+  border: 1px solid var(--l-card-border) !important;
+  border-radius: 24px !important;
+  padding: 2.15rem 2rem !important;
+  box-shadow:
+    0 1px 0 rgba(255,255,255,.05) inset,
+    0 30px 80px -34px rgba(0,0,0,.75),
+    0 10px 26px -18px rgba(0,0,0,.6) !important;
+}
+html[data-theme="light"] body.orbit-premium .login-card {
+  box-shadow:
+    0 1px 0 rgba(255,255,255,.9) inset,
+    0 22px 50px -26px rgba(16,24,40,.30),
+    0 6px 18px -12px rgba(16,24,40,.18) !important;
+}
+/* Anneau intérieur net (hairline premium) */
+html body.orbit-premium .login-card::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
+  pointer-events: none;
+}
+html[data-theme="light"] body.orbit-premium .login-card::after {
+  box-shadow: inset 0 0 0 1px rgba(16,24,40,.04);
+}
+
+/* Logo & titre */
+html body.orbit-premium .login-logo { margin-bottom: 1.6rem; }
+html body.orbit-premium .login-logo h1 { letter-spacing: -.02em; }
+
+/* Champs */
+html body.orbit-premium .login-card .form-group { margin-bottom: 1.15rem; }
+html body.orbit-premium .login-card .input-custom.with-icon { min-height: 48px; border-radius: 12px; }
+html body.orbit-premium .login-card .input-custom:hover { border-color: rgba(255,140,0,.22); }
+html[data-theme="light"] body.orbit-premium .login-card .input-custom:hover { border-color: #ff7a00; }
+
+/* Bouton */
+html body.orbit-premium .btn-login {
+  min-height: 50px;
+  border-radius: 12px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  background: linear-gradient(135deg, var(--l-accent), var(--l-accent-2)) !important;
+  box-shadow: 0 10px 26px -12px rgba(255,140,0,.6), inset 0 1px 0 rgba(255,255,255,.35) !important;
+}
+html body.orbit-premium .btn-login:hover {
+  box-shadow: 0 16px 34px -14px rgba(255,140,0,.7), inset 0 1px 0 rgba(255,255,255,.35) !important;
+}
+
+/* Séparateur + pied de carte */
+html body.orbit-premium .login-divider {
+  height: 1px !important;
+  background: linear-gradient(90deg, transparent, var(--l-card-border), transparent) !important;
+}
+html body.orbit-premium .login-security span {
+  padding: .35rem .75rem;
+  border: 1px solid var(--l-card-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--l-card-bg) 70%, transparent);
+  color: var(--l-text-dim);
+}
+
+/* Mobile */
+@media (max-width: 480px) {
+  html body.orbit-premium .login-card { padding: 1.6rem 1.25rem !important; border-radius: 20px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body.orbit-premium .login-card,
+  html body.orbit-premium .btn-login { transition: none !important; }
+}

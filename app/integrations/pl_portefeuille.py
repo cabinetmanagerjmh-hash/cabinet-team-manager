@@ -433,5 +433,76 @@ def normaliser_societes(liste) -> list:
     return [normaliser_societe(c) for c in liste if isinstance(c, dict)]
 
 
+def _cle_nom(nom: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize('NFKD', nom or '')
+    s = ''.join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r'[^A-Za-z0-9]+', ' ', s).strip().upper()
+
+
+def _vide(v) -> bool:
+    return v is None or v == '' or v == {} or v == []
+
+
+_CHAMPS_FUSION = ('pl_id', 'nom', 'client_code', 'numero_propose', 'siren',
+                  'regime_tva', 'frequence_tva', 'regime_fiscale',
+                  'forme_juridique', 'collab_pl')
+
+
+def fusionner_societes(base, ajout, ecraser=False):
+    """Fusionne deux listes de sociétés (API Firm + portefeuille web).
+
+    Rapprochement par id Pennylane, puis SIREN, puis nom normalisé.
+    `ecraser=True` (source web, plus riche) : les valeurs renseignées de
+    `ajout` priment. `ecraser=False` (API Firm) : elles ne complètent que les
+    champs vides, pour ne jamais effacer un enrichissement web.
+    Renvoie (lignes fusionnées, nombre de sociétés ajoutées).
+    """
+    lignes = [dict(x) for x in (base or []) if isinstance(x, dict)]
+    par_id, par_siren, par_nom = {}, {}, {}
+    for l in lignes:
+        if l.get('pl_id') not in (None, ''):
+            par_id[str(l['pl_id'])] = l
+        if l.get('siren'):
+            par_siren[l['siren']] = l
+        k = _cle_nom(l.get('nom'))
+        if k:
+            par_nom.setdefault(k, l)
+
+    ajoutes = 0
+    for src in (ajout or []):
+        if not isinstance(src, dict):
+            continue
+        cible = None
+        if src.get('pl_id') not in (None, ''):
+            cible = par_id.get(str(src['pl_id']))
+        if cible is None and src.get('siren'):
+            cible = par_siren.get(src['siren'])
+        if cible is None:
+            k = _cle_nom(src.get('nom'))
+            if k:
+                cible = par_nom.get(k)
+        if cible is None:
+            nl = dict(src)
+            lignes.append(nl)
+            if nl.get('pl_id') not in (None, ''):
+                par_id[str(nl['pl_id'])] = nl
+            if nl.get('siren'):
+                par_siren[nl['siren']] = nl
+            k = _cle_nom(nl.get('nom'))
+            if k:
+                par_nom.setdefault(k, nl)
+            ajoutes += 1
+            continue
+        for champ in _CHAMPS_FUSION:
+            v = src.get(champ)
+            if ecraser:
+                if not _vide(v):
+                    cible[champ] = v
+            elif _vide(cible.get(champ)) and not _vide(v):
+                cible[champ] = v
+    return lignes, ajoutes
+
+
 def _dumps(obj) -> str:  # utilitaire de test / debug local
     return json.dumps(obj, ensure_ascii=False, indent=1)

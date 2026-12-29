@@ -40,7 +40,7 @@
   --ink-1: #101418;
   --ink-2: #2E353C;
   --ink-3: #414950;
-  --ink-4: #4F5760;
+  --ink-4: var(--ink-3);
 
   --line: #D3DCE6;
   --line-strong: #B9C6D4;
@@ -152,7 +152,7 @@ html[data-theme="dark"] {
   --ink-1: #E4E7EA;
   --ink-2: #B6BBC0;
   --ink-3: #939AA0;
-  --ink-4: #8C9298;
+  --ink-4: var(--ink-3);
 
   --line: #303030;
   --line-strong: #3D3D3D;
@@ -434,7 +434,7 @@ small, .small { font-size: .82em; }
   border: 1px solid transparent; position: relative;
   transition: background .15s ease, color .15s ease;
 }
-.sidebar-nav-item i { font-size: 1.02rem; width: 20px; text-align: center; flex: 0 0 auto; }
+.sidebar-nav-item i { font-size: 1rem; width: 20px; text-align: center; flex: 0 0 auto; }
 .sidebar-nav-item:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .sidebar-nav-item.active {
   background: color-mix(in srgb, var(--amber) 10%, transparent);
@@ -679,10 +679,10 @@ html[data-theme="light"] .card-header-premium { background: color-mix(in srgb, v
 .btn-premium:active { transform: translateY(1px) scale(.99); }
 .btn-premium.btn-sm { padding: 6px 12px; font-size: var(--fs-xs); }
 .btn-premium-primary {
-  background: linear-gradient(135deg, var(--amber), var(--amber-bright));
-  color: #10131a; box-shadow: var(--shadow-glow);
+  background: var(--amber-deep);
+  color: var(--on-accent); box-shadow: none;
 }
-.btn-premium-primary:hover { color: #10131a; box-shadow: 0 0 0 1px rgba(31, 106, 136, .45), 0 12px 36px -10px rgba(31, 106, 136, .6); filter: brightness(1.05); }
+.btn-premium-primary:hover { color: var(--on-accent); box-shadow: none; filter: none; }
 .btn-premium-secondary { background: var(--surface-raised); color: var(--text-primary); border-color: var(--line-strong); }
 .btn-premium-secondary:hover { background: var(--bg-card-hover); color: var(--text-primary); border-color: var(--amber-deep); }
 .btn-premium-outline { background: transparent; color: var(--text-secondary); border-color: var(--line-strong); }
@@ -773,10 +773,6 @@ html[data-theme="light"] .card-header-premium { background: color-mix(in srgb, v
   background: var(--bg-card); border: 1px solid var(--line);
   border-radius: var(--r-lg); padding: var(--space-4);
   box-shadow: var(--shadow-1); position: relative; overflow: hidden;
-}
-.stat-card::before {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-  background: linear-gradient(180deg, var(--amber), transparent);
 }
 .stat-card-icon {
   width: 42px; height: 42px; flex: 0 0 auto; border-radius: var(--r-md);

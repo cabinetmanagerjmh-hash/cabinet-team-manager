@@ -279,6 +279,86 @@ def test_sync_tva_octobre_2026_suit_le_statut_pennylane(flask_app, monkeypatch):
         db.session.commit()
 
 
+def test_sync_reprend_la_date_limite_de_pennylane(flask_app, monkeypatch):
+    """Un dossier relié sans date limite (import Portefeuille) reçoit l'échéance
+    réelle de Pennylane, et la tâche du mois est réalignée dessus."""
+    from app import db
+    from app.models import Dossier, Tache
+    from app.integrations import pennylane_web as pw
+
+    numero = 'D-LINK-PL-DATE'
+    did, tid = _dossier_et_tache(flask_app, numero,
+                                 titre=f'Dépôt TVA mensuel — {numero}',
+                                 echeance=date(2026, 11, 5))
+    company_id = 'company-date-1026'
+    with flask_app.app_context():
+        d = Dossier.query.get(did)
+        d.pennylane_customer_id = company_id
+        d.date_limite_declaration = None
+        db.session.commit()
+
+    def fake_fetch(customer_id):
+        if customer_id != company_id:
+            return {'ok': True, 'vat_returns': [], 'future_vat_returns': []}
+        return {'ok': True,
+                'vat_returns': [{'period_start': '2026-10-01', 'status': 'to_do',
+                                 'deadline': '2026-11-24'}],
+                'future_vat_returns': []}
+
+    monkeypatch.setattr(pw, 'fetch_vat_forms', fake_fetch)
+    import time
+    monkeypatch.setattr(time, 'sleep', lambda *_: None)
+
+    with flask_app.app_context():
+        res = pw.sync_checklist_tva()
+        assert res['dates_maj'] == 1
+        assert Dossier.query.get(did).date_limite_declaration == date(2026, 11, 24)
+        # La tâche du mois a été réalignée sur l'échéance Pennylane
+        assert Tache.query.get(tid).date_echeance == date(2026, 11, 24)
+        nov = Tache.query.filter(
+            Tache.dossier_id == did,
+            Tache.date_echeance >= date(2026, 11, 1),
+            Tache.date_echeance <= date(2026, 11, 30)).all()
+        assert len(nov) == 1
+        Dossier.query.get(did).pennylane_customer_id = None
+        db.session.commit()
+
+
+def test_sync_ne_touche_pas_une_date_limite_deja_saisie(flask_app, monkeypatch):
+    """La reprise automatique ne concerne que les dossiers SANS date : une date
+    saisie à la main n'est jamais écrasée par Pennylane."""
+    from app import db
+    from app.models import Dossier
+    from app.integrations import pennylane_web as pw
+
+    did, _ = _dossier_et_tache(flask_app, 'D-LINK-PL-GARDE', echeance=date(2026, 11, 5))
+    company_id = 'company-garde-1026'
+    with flask_app.app_context():
+        d = Dossier.query.get(did)
+        d.pennylane_customer_id = company_id
+        d.date_limite_declaration = date(2026, 11, 5)
+        db.session.commit()
+
+    def fake_fetch(customer_id):
+        if customer_id != company_id:
+            return {'ok': True, 'vat_returns': [], 'future_vat_returns': []}
+        return {'ok': True,
+                'vat_returns': [{'period_start': '2026-10-01', 'status': 'to_do',
+                                 'deadline': '2026-11-24'}],
+                'future_vat_returns': []}
+
+    monkeypatch.setattr(pw, 'fetch_vat_forms', fake_fetch)
+    import time
+    monkeypatch.setattr(time, 'sleep', lambda *_: None)
+
+    with flask_app.app_context():
+        res = pw.sync_checklist_tva()
+        assert res['dates_maj'] == 0
+        assert Dossier.query.get(did).date_limite_declaration == date(2026, 11, 5)
+        Dossier.query.get(did).pennylane_customer_id = None
+        db.session.commit()
+
+
 def test_statuts_pennylane_declare_vs_accepte():
     from app.integrations.pennylane_web import ACCEPTED_STATUSES, EN_COURS_STATUSES
     assert {'filed', 'sent', 'transmitted', 'ongoing'} <= EN_COURS_STATUSES

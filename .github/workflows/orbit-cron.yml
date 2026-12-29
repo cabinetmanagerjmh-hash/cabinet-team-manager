@@ -1,0 +1,47 @@
+name: Orbit cron Pennylane
+
+# Render free endort l'instance après ~15 min sans trafic : ce ping externe
+# garde la session web Pennylane vivante (cookies qui roulent) et déclenche
+# les synchros (nouveaux documents, TVA) même quand le cron interne dort.
+#
+# Prérequis (une seule fois) :
+#   - GitHub > Settings > Secrets > Actions : ORBIT_CRON_TOKEN = <jeton aléatoire long>
+#   - Render > Environment : CRON_TOKEN = <le même jeton>
+# Sans ces deux valeurs, l'endpoint répond 403 et ce workflow échoue (signal clair).
+
+on:
+  schedule:
+    # Toutes les 20 min, 5h-21h UTC ≈ 7h-22h Paris (heure d'hiver 6h-22h, été 7h-23h).
+    - cron: '*/20 5-21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: orbit-cron
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Maintien de session + synchros
+        env:
+          ORBIT_CRON_TOKEN: ${{ secrets.ORBIT_CRON_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "${ORBIT_CRON_TOKEN:-}" ]; then
+            echo "::error::Secret ORBIT_CRON_TOKEN absent (Settings > Secrets > Actions)."
+            exit 1
+          fi
+          code=$(curl -sS -o /tmp/orbit_cron.json -w '%{http_code}' --max-time 170 \
+            -X POST -H "X-Cron-Token: ${ORBIT_CRON_TOKEN}" \
+            https://cabinet-team-manager.onrender.com/cron/pennylane) || code=000
+          echo "HTTP ${code}"
+          cat /tmp/orbit_cron.json 2>/dev/null || true
+          echo
+          # 000 = cold start Render trop lent, 502 = instance en réveil : non bloquant
+          if [ "${code}" = "000" ] || [ "${code}" = "502" ]; then
+            echo "::warning::Instance Render en réveil (HTTP ${code}) — le prochain passage réessaiera."
+            exit 0
+          fi
+          [ "${code}" = "200" ] || exit 1

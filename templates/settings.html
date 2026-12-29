@@ -19,13 +19,18 @@
                     <button type="button" class="theme-choice" data-theme-choice="light" onclick="setOrbitTheme('light', true)">
                         <i class="bi bi-sun-fill"></i>
                         <span>Clair</span>
-                        <small>Fonds blancs, idéal en journée</small>
+                        <small>Fonds papier, idéal en journée</small>
                     </button>
                     <button type="button" class="theme-choice" data-theme-choice="dark" onclick="setOrbitTheme('dark', true)">
                         <i class="bi bi-moon-stars-fill"></i>
                         <span>Sombre</span>
                         <small>Fonds encre, reposant le soir</small>
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
 <div class="row g-4 mb-4">
     <!-- Envoi d'emails (SMTP) -->
@@ -113,15 +118,11 @@
     </div>
 </div>
 
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
 <div class="row g-4 mb-4">
     <!-- Réglage personnel : quels e-mails CE compte reçoit -->
     <div class="col-12">
         {% include 'includes/_mes_notifications.html' %}
+        {% include 'includes/_suivi_temps_seuil.html' %}
     </div>
     <!-- Notifications : récapitulatif et Brevo -->
     <div class="col-lg-6">
@@ -406,7 +407,7 @@
                             <div class="d-flex flex-wrap gap-1" data-role="dests-chips">
                                 {% if a %}
                                 {% for t in a.tokens() %}
-                                <span class="badge badge-orange" data-token="{{ t }}">{{ t }} <button type="button" class="btn-close btn-close-white ms-1" style="font-size:.5rem;" aria-label="Retirer {{ t }}"></button></span>
+                                <span class="badge badge-orange" data-token="{{ t }}">{{ t }} <button type="button" class="btn-close btn-close-white ms-1" style="font-size:.75rem;" aria-label="Retirer {{ t }}"></button></span>
                                 {% endfor %}
                                 {% endif %}
                             </div>

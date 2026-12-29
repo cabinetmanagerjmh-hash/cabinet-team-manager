@@ -331,3 +331,108 @@ def test_portefeuille_firm_charge_importe_et_lie_a_pennylane(admin_client, flask
         rp_has = getattr(rp, '_PL_TEST_CACHE', None)
         if rp_has is not None:
             rp_has.update(token=None, ts=0.0, res=None, firm=False)
+
+
+def test_portefeuille_firm_puis_web_fusionne_et_enregistre(admin_client, flask_app,
+                                                           monkeypatch):
+    from app.integrations import pennylane as pl
+    from app.integrations import pl_portefeuille as pp
+
+    _nettoyer_portefeuille(flask_app)
+    try:
+        with flask_app.app_context():
+            pl.save_pennylane_firm_token('firm-tok')
+        firm = [
+            {'id': 9001, 'name': 'Firm Alpha', 'client_code': 'FA01', 'siren': '111222333'},
+            {'id': 9002, 'name': 'Firm Beta', 'siren': None},
+        ]
+        monkeypatch.setattr(pl, 'list_companies', lambda token=None: firm)
+        d1 = admin_client.post('/pennylane/portefeuille/firm', json={}).get_json()
+        assert d1['ok'] is True and d1['total'] == 2
+        assert d1['sources'] == {'api_firm': 2}
+
+        web = [
+            {'id': 9001, 'display_name': 'Firm Alpha', 'client_code': 'FA01',
+             'siren': '111222333', 'legal_form': 'fr_sas',
+             'vat_regime': 'standard', 'vat_frequency': 'quarterly',
+             'accountant': {'email': 'membre@test.local', 'full_name': 'Marie Dupont'}},
+            {'id': 9003, 'display_name': 'Web Gamma', 'client_code': 'WG',
+             'siren': '333444555', 'vat_regime': 'not_subject_to_vat',
+             'vat_frequency': 'monthly'},
+        ]
+        monkeypatch.setattr(pp, 'recuperer_portefeuille', lambda texte: {
+            'ok': True, 'societes': web, 'origine': 'collage', 'pages': 1, 'erreurs': []})
+        d2 = admin_client.post('/pennylane/portefeuille/apercu', json={
+            'requete': "curl 'https://app.pennylane.com/x'"}).get_json()
+        assert d2['ok'] is True and d2['total'] == 3
+        assert d2['sources'] == {'api_firm': 2, 'web': 2}
+        assert d2['origine'] == 'api_firm+web'
+        assert d2['session_origine'] == 'collage'
+        par_id = {s['pl_id']: s for s in d2['societes']}
+        assert par_id[9001]['regime_tva'] == 'trimestriel'
+        assert par_id[9001]['frequence_tva'] == 'trimestrielle'
+        assert par_id[9001]['forme_juridique'] == 'SAS'
+        assert par_id[9001]['collab_id']
+        assert 9002 in par_id
+        assert par_id[9003]['regime_tva'] == 'exonere'
+        assert par_id[9003]['siren'] == '333444555'
+
+        d3 = admin_client.post('/pennylane/portefeuille/apercu', json={}).get_json()
+        assert d3['ok'] is True and d3['total'] == 3
+        assert {s['pl_id'] for s in d3['societes']} == {9001, 9002, 9003}
+        assert d3['sources'] == {'api_firm': 2, 'web': 2}
+    finally:
+        import app.routes_pennylane as rp
+        _nettoyer_portefeuille(flask_app)
+        rp_has = getattr(rp, '_PL_TEST_CACHE', None)
+        if rp_has is not None:
+            rp_has.update(token=None, ts=0.0, res=None, firm=False)
+
+
+def test_portefeuille_import_applique_defauts_et_planifie(admin_client, flask_app):
+    from app import db
+    from app.models import Dossier, User, Tache
+    with flask_app.app_context():
+        membre = User.query.filter_by(email='membre@test.local').first()
+        mid, eqid = membre.id, membre.equipe_id
+    crees_ids = []
+    try:
+        j = admin_client.post('/pennylane/portefeuille/importer', json={
+            'collab_defaut_id': mid, 'regime_tva_defaut': 'mensuel',
+            'lignes': [
+                {'pl_id': 9101, 'numero': 'PF-DEF-1', 'intitule': 'Sans collab ni TVA',
+                 'collab_id': None, 'regime_tva': '', 'regime_fiscale': 'IS',
+                 'forme_juridique': '', 'siren': None},
+                {'pl_id': 9102, 'numero': 'PF-DEF-2', 'intitule': 'Web prioritaire',
+                 'collab_id': None, 'regime_tva': 'exonere', 'regime_fiscale': 'IRPP',
+                 'forme_juridique': 'SCI', 'siren': '123456789'},
+            ]}).get_json()
+        assert j['ok'] is True and j['crees'] == 2
+        with flask_app.app_context():
+            d1 = Dossier.query.filter_by(numero_dossier='PF-DEF-1').first()
+            d2 = Dossier.query.filter_by(numero_dossier='PF-DEF-2').first()
+            crees_ids = [d1.id, d2.id]
+            assert d1.collaborateur_id == mid and d1.equipe_id == eqid
+            assert d1.regime_tva == 'mensuel' and d1.frequence_tva == 'mensuelle'
+            assert d1.pennylane_customer_id == '9101'
+            assert d2.collaborateur_id == mid
+            assert d2.regime_tva == 'exonere' and d2.frequence_tva is None
+            assert d2.regime_fiscale == 'IRPP' and d2.forme_juridique == 'SCI'
+            assert Tache.query.filter(Tache.dossier_id == d1.id).count() >= 1
+    finally:
+        with flask_app.app_context():
+            t_ids = []
+            if crees_ids:
+                t_ids = [t.id for t in Tache.query.filter(Tache.dossier_id.in_(crees_ids)).all()]
+                if t_ids:
+                    from app.models import Notification, CommentaireTache
+                    Notification.query.filter(Notification.tache_id.in_(t_ids)).delete(
+                        synchronize_session=False)
+                    CommentaireTache.query.filter(CommentaireTache.tache_id.in_(t_ids)).delete(
+                        synchronize_session=False)
+                    Tache.query.filter(Tache.id.in_(t_ids)).delete(synchronize_session=False)
+            for did in crees_ids:
+                d = db.session.get(Dossier, did)
+                if d is not None:
+                    db.session.delete(d)
+            db.session.commit()

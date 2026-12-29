@@ -267,3 +267,60 @@ def test_apercu_sans_portefeuille_enregistre(admin_client, flask_app):
     d = admin_client.post('/pennylane/portefeuille/apercu', json={}).get_json()
     assert d['ok'] is False
     assert 'Aucun portefeuille' in d['message']
+
+
+def _ligne(pl_id, nom, **kw):
+    base = {'pl_id': pl_id, 'nom': nom, 'client_code': '', 'numero_propose': '',
+            'siren': None, 'regime_tva': '', 'frequence_tva': None,
+            'regime_fiscale': 'IS', 'forme_juridique': '', 'collab_pl': None}
+    base.update(kw)
+    return base
+
+
+def test_fusionner_societes_par_id_siren_et_nom():
+    firm = [
+        _ligne(1, 'ALPHA SAS', client_code='A1', numero_propose='ALPHA SAS',
+               siren='111222333'),
+        _ligne(2, 'BETA SARL', numero_propose='BETA SARL'),
+    ]
+    web = [
+        _ligne(1, 'ALPHA SAS', client_code='A1', numero_propose='A1',
+               siren='111222333', regime_tva='mensuel', frequence_tva='mensuelle',
+               forme_juridique='SAS',
+               collab_pl={'role': 'comptable', 'email': 'membre@test.local',
+                          'nom': 'Marie Dupont'}),
+        _ligne(77, 'BETA SARL', numero_propose='B2', siren='999888777',
+               regime_tva='trimestriel', frequence_tva='trimestrielle'),
+        _ligne(3, 'GAMMA', numero_propose='G3'),
+    ]
+    fusion, ajoutes = pp.fusionner_societes(firm, web, ecraser=True)
+    assert ajoutes == 1 and len(fusion) == 3
+    par_nom = {l['nom']: l for l in fusion}
+    assert par_nom['ALPHA SAS']['numero_propose'] == 'A1'
+    assert par_nom['ALPHA SAS']['regime_tva'] == 'mensuel'
+    assert par_nom['ALPHA SAS']['forme_juridique'] == 'SAS'
+    assert par_nom['ALPHA SAS']['collab_pl']['email'] == 'membre@test.local'
+    # BETA rapprochée par nom (ids différents), donc enrichie sans doublon
+    assert par_nom['BETA SARL']['regime_tva'] == 'trimestriel'
+    assert par_nom['BETA SARL']['siren'] == '999888777'
+    assert par_nom['GAMMA']['pl_id'] == 3
+
+
+def test_fusionner_societes_firm_preserve_enrichissement_web():
+    web = [_ligne(1, 'ALPHA SAS', client_code='A1', numero_propose='A1',
+                  siren='111222333', regime_tva='mensuel', frequence_tva='mensuelle',
+                  regime_fiscale='IRPP', forme_juridique='SCI',
+                  collab_pl={'role': 'comptable', 'email': 'membre@test.local',
+                             'nom': 'Marie Dupont'})]
+    firm = [_ligne(1, 'ALPHA SAS', numero_propose='ALPHA SAS', siren='111222333',
+                   regime_tva='', regime_fiscale='IS', forme_juridique=''),
+            _ligne(2, 'DELTA', numero_propose='DELTA')]
+    fusion, ajoutes = pp.fusionner_societes(web, firm, ecraser=False)
+    assert ajoutes == 1 and len(fusion) == 2
+    a = next(l for l in fusion if l['nom'] == 'ALPHA SAS')
+    assert a['numero_propose'] == 'A1'
+    assert a['regime_tva'] == 'mensuel'
+    assert a['regime_fiscale'] == 'IRPP'
+    assert a['forme_juridique'] == 'SCI'
+    assert a['collab_pl']['email'] == 'membre@test.local'
+    assert any(l['nom'] == 'DELTA' for l in fusion)

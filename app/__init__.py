@@ -197,6 +197,8 @@ from app import social_routes  # noqa: F401  (pole social : suivi DSN & écritur
 from app import routes_onboarding  # noqa: F401  (suivi nouveaux dossiers / dossiers partis)
 from app import routes_annuaire  # noqa: F401  (contacts hors cabinet : clients, notaires…)
 from app import routes_agenda  # noqa: F401  (agenda personnel par compte : tâches + rappels)
+from app import routes_suivi_temps  # noqa: F401  (suivi de temps : chrono + page Suivi de temps)
+from app import routes_cron  # noqa: F401  (ping externe GitHub Actions : session Pennylane + synchros)
 from app.models import User, AppSetting, SuggestionTache, Equipe, Notification  # noqa: F401
 
 # ===== CSRF global : tous les POST authentifiés exigent un token. =====
@@ -207,7 +209,7 @@ from flask_wtf import CSRFProtect
 from flask_wtf.csrf import generate_csrf
 csrf = CSRFProtect(app)
 app.jinja_env.globals['csrf_token'] = generate_csrf
-for _ep in ('login', 'register', 'team_select', 'api_pennylane_confirmer'):
+for _ep in ('login', 'register', 'team_select', 'cron_pennylane', 'api_pennylane_confirmer'):
     _view = app.view_functions.get(_ep)
     if _view is not None:
         csrf.exempt(_view)
@@ -530,6 +532,13 @@ with app.app_context():
                         app.logger.info("Added pole column to users")
                 except Exception as e2:
                     app.logger.warning(f"Could not add pole: {e2}")
+            if 'seuil_inactivite_min' not in users_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(db.text("ALTER TABLE users ADD COLUMN seuil_inactivite_min INTEGER NOT NULL DEFAULT 5"))
+                        app.logger.info("Added seuil_inactivite_min column to users")
+                except Exception as e2:
+                    app.logger.warning(f"Could not add seuil_inactivite_min: {e2}")
             for col in ['photo_data', 'photo_mimetype']:
                 if col not in users_cols:
                     try:

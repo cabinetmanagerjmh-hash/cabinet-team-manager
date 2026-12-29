@@ -29,6 +29,11 @@ def changer_statut_tache(tache_id):
         tache.date_completion = datetime.utcnow()
         if not tache.date_prise_en_charge:
             tache.date_prise_en_charge = datetime.utcnow()
+        try:
+            from .routes_suivi_temps import arreter_suivis_tache
+            arreter_suivis_tache(tache.id)
+        except Exception as _st_e:
+            app.logger.warning(f"Arrêt suivi temps (statut): {_st_e}")
     elif nouveau_statut == 'en_cours':
         if not tache.date_prise_en_charge:
             tache.date_prise_en_charge = datetime.utcnow()
@@ -105,6 +110,11 @@ def terminer_tache(tache_id):
     tache.date_completion = datetime.utcnow()
     if not tache.date_prise_en_charge:
         tache.date_prise_en_charge = datetime.utcnow()
+    try:
+        from .routes_suivi_temps import arreter_suivis_tache
+        arreter_suivis_tache(tache.id)
+    except Exception as _st_e:
+        app.logger.warning(f"Arrêt suivi temps (terminer): {_st_e}")
     db.session.commit()
     # LIAISON tache -> checklist : terminer l'echeance coche la case correspondante
     try:

@@ -1,0 +1,8 @@
+/* Commit Mono — via fontsource */
+@font-face {
+  font-family: 'Commit Mono';
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url('/static/vendor/commit-mono/fonts/commit-mono-200-700-normal-latin-7f377d73.woff2') format('woff2');
+}

@@ -38,6 +38,8 @@ class User(UserMixin, db.Model):
     # NULL = défauts par rôle : un ADMIN n'est pas notifié du flux quotidien
     # (documents/transactions Pennylane, récap de tâches) ; manager/membre oui.
     prefs_notifications = db.Column(db.Text, nullable=True)
+    # Suivi de temps : minutes d'inactivité souris avant mise en pause auto.
+    seuil_inactivite_min = db.Column(db.Integer, nullable=False, default=5)
 
     dossiers_assignes = db.relationship('Dossier', foreign_keys='Dossier.collaborateur_id', backref='collaborateur', lazy='dynamic')
     taches_assignees = db.relationship('Tache', foreign_keys='Tache.assigne_a', backref='assigne', lazy='dynamic')
@@ -805,3 +807,34 @@ class FicheAnnuaire(db.Model):
 
     def __repr__(self):
         return f'<FicheAnnuaire {self.nom}>'
+
+
+class SuiviTemps(db.Model):
+    """Session de suivi de temps personnel, éventuellement rattachée à une tâche
+    et à un dossier. Les durées sont exprimées en secondes ; le temps actif est
+    cumulé par heartbeat serveur, l'inactivité (pauses) est comptée à part."""
+    __tablename__ = 'suivi_temps'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    tache_id = db.Column(db.Integer, db.ForeignKey('taches.id', ondelete='SET NULL'), nullable=True, index=True)
+    dossier_id = db.Column(db.Integer, db.ForeignKey('dossiers.id', ondelete='SET NULL'), nullable=True, index=True)
+    libelle = db.Column(db.String(200), nullable=False)
+    debut = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    fin = db.Column(db.DateTime, nullable=True)
+    duree_secondes = db.Column(db.Integer, nullable=False, default=0)
+    duree_inactivite_secondes = db.Column(db.Integer, nullable=False, default=0)
+    # en_cours | en_pause | terminee
+    statut = db.Column(db.String(20), nullable=False, default='en_cours', index=True)
+    pause_debut = db.Column(db.DateTime, nullable=True)
+    derniere_activite = db.Column(db.DateTime, nullable=True)
+    # manuel | inactivite | tache_terminee
+    dernier_motif_pause = db.Column(db.String(20), nullable=True)
+    cree_le = db.Column(db.DateTime, default=datetime.utcnow)
+    modifie_le = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('suivis_temps', lazy='dynamic'))
+    tache = db.relationship('Tache', backref=db.backref('suivis_temps', lazy='dynamic'))
+    dossier = db.relationship('Dossier', backref=db.backref('suivis_temps', lazy='dynamic'))
+
+    def __repr__(self):
+        return f'<SuiviTemps {self.id} {self.libelle}>'

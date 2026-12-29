@@ -1,0 +1,90 @@
+{# Suivi de temps — pastille chrono (Alt+T) + fenêtre de saisie (toutes pages) #}
+<div id="tmWidget"
+     data-seuil="{{ current_user.seuil_inactivite_min or 5 }}"
+     data-actif-url="{{ url_for('api_suivi_temps_actif') }}"
+     data-demarrer-url="{{ url_for('api_suivi_temps_demarrer') }}"
+     data-heartbeat-url="{{ url_for('api_suivi_temps_heartbeat') }}"
+     data-pause-url="{{ url_for('api_suivi_temps_pause') }}"
+     data-terminer-url="{{ url_for('api_suivi_temps_terminer') }}"
+     data-seuil-url="{{ url_for('api_suivi_temps_seuil') }}"
+     data-taches-url="{{ url_for('api_suivi_temps_taches') }}">
+
+    <button type="button" class="tm-fab" id="tmFab" title="Saisie du temps (Alt+T)" aria-label="Saisie du temps (Alt+T)" aria-expanded="false" aria-controls="tmPanel">
+        <span class="tm-fab-icon"><i class="bi bi-stopwatch"></i></span>
+        <span class="tm-fab-dot" aria-hidden="true"></span>
+        <span class="tm-fab-time" id="tmFabTime">00:00:00</span>
+    </button>
+
+    <div class="tm-panel" id="tmPanel" role="dialog" aria-label="Chrono en cours" hidden>
+        <div class="tm-panel-head">
+            <span class="tm-panel-status" id="tmPanelStatus"><span class="tm-dot"></span><span id="tmPanelStatusText">En cours</span></span>
+            <button type="button" class="tm-icon-btn" id="tmPanelClose" aria-label="Réduire le chrono" title="Réduire"><i class="bi bi-dash-lg"></i></button>
+        </div>
+        <div class="tm-panel-libelle" id="tmPanelLibelle">—</div>
+        <div class="tm-panel-sub" id="tmPanelDossier"></div>
+        <div class="tm-panel-timer" id="tmPanelTimer">00:00:00</div>
+        <div class="tm-panel-meta" id="tmPanelMeta"></div>
+        <div class="tm-panel-actions">
+            <button type="button" class="btn-premium btn-premium-secondary btn-sm" id="tmPauseBtn" title="Pause / Reprendre (Alt+P)">
+                <i class="bi bi-pause-fill"></i><span>Pause</span>
+            </button>
+            <button type="button" class="btn-premium btn-premium-primary btn-sm" id="tmStopBtn">
+                <i class="bi bi-stop-fill"></i><span>Arrêter</span>
+            </button>
+        </div>
+        <a class="tm-panel-link" href="{{ url_for('suivi_temps') }}"><i class="bi bi-calendar3-week"></i> Ouvrir le suivi de temps</a>
+    </div>
+
+    <div class="modal fade" id="stStartModal" tabindex="-1" aria-labelledby="stStartTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content modal-content-premium">
+                <div class="modal-header modal-header-premium">
+                    <h5 class="mb-0" id="stStartTitle"><i class="bi bi-stopwatch me-2" style="color: var(--orange-text)"></i>Saisie du temps</h5>
+                    <button type="button" class="btn-premium btn-premium-secondary" data-bs-dismiss="modal" aria-label="Fermer"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="modal-body modal-body-premium">
+                    <form id="stStartForm" autocomplete="off" novalidate>
+                        <div class="mb-3">
+                            <label class="form-label-premium" for="stLibelle">Nom de la tâche <span class="tm-required">*</span></label>
+                            <input type="text" class="input-premium" id="stLibelle" name="libelle" maxlength="200" required
+                                   placeholder="Ex. Préparation bilan, déclaration TVA…">
+                            <div class="tm-field-error" id="stLibelleErr" role="alert"></div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label-premium" for="stDossier">Dossier associé <span class="tm-required">*</span></label>
+                            <input type="search" class="input-premium tm-dossier-filter" id="stDossierFiltre"
+                                   placeholder="Filtrer par numéro ou intitulé" aria-label="Filtrer les dossiers">
+                            <select class="form-select select-premium" id="stDossier" name="dossier_id" required>
+                                <option value="">Choisir un dossier…</option>
+                            </select>
+                            <div class="tm-field-error" id="stDossierErr" role="alert"></div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label-premium" for="stTache">Tâche liée <span class="text-tertiary" style="font-weight: 400;">(optionnel)</span></label>
+                            <select class="form-select select-premium" id="stTache" name="tache_id" disabled>
+                                <option value="">Aucune tâche liée</option>
+                            </select>
+                            <div class="mt-2" id="stNouvelleTacheWrap" hidden>
+                                <label class="form-label-premium" for="stNouvelleTache">Titre de la nouvelle tâche <span class="tm-required">*</span></label>
+                                <input type="text" class="input-premium" id="stNouvelleTache" maxlength="200"
+                                       placeholder="Ex. Préparation liasse fiscale" autocomplete="off">
+                                <div class="tm-field-error" id="stNouvelleTacheErr" role="alert"></div>
+                            </div>
+                            <div class="form-text text-tertiary small mt-1">Tâche introuvable ? Choisissez « Nouvelle tâche… » pour la créer. Le chrono s'arrête automatiquement si cette tâche est terminée.</div>
+                        </div>
+                        <div class="tm-modal-note">
+                            <i class="bi bi-mouse"></i>
+                            <span>Mise en pause automatique après <strong id="stSeuilLabel">{{ current_user.seuil_inactivite_min or 5 }}</strong> min sans activité souris. Le chrono reprend au premier mouvement.</span>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-4">
+                            <button type="button" class="btn-premium btn-premium-secondary" data-bs-dismiss="modal">Annuler</button>
+                            <button type="submit" class="btn-premium btn-premium-primary" id="stStartSubmit">
+                                <i class="bi bi-play-fill"></i> Démarrer le chrono
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

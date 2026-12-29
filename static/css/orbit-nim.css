@@ -142,7 +142,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
    4. TÂCHES
    -------------------------------------------------------------------------- */
 .page-taches .page-head {
-  padding: 1.1rem 1.3rem;
+  padding: 1rem 1.25rem;
   margin-bottom: 1rem;
   /* La carte remplace le filet : plus de trait ni de règle orange sous le titre. */
   border-bottom: 0;
@@ -186,7 +186,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
 .page-taches .kpi-label i { color: var(--accent, var(--nim-accent)); }
 .page-taches .kpi-value {
   font-size: 1.9rem;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.15;
   color: var(--text-primary);
 }
@@ -243,7 +243,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
 .page-taches .task-priority,
 .page-taches .task-status {
   border-radius: 6px;
-  font-size: .68rem;
+  font-size: .75rem;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -300,7 +300,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
 .page-pennylane .pl-hero-title i { color: var(--nim-accent); opacity: 1; }
 .page-pennylane .pl-eyebrow {
   border-radius: 6px;
-  font-size: .68rem;
+  font-size: .75rem;
   letter-spacing: 0;
   text-transform: none;
   border-color: var(--nim-border);
@@ -348,7 +348,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
   border-radius: 16px;
 }
 .page-pennylane .card-premium h4 {
-  font-size: 1.02rem;
+  font-size: 1rem;
   letter-spacing: -.01em;
 }
 .page-pennylane .input-premium {
@@ -367,7 +367,7 @@ html[data-theme="light"] .orbit-stars { opacity: 1; }
 }
 
 @media (max-width: 575.98px) {
-  .page-taches .page-head { padding: .9rem 1rem; }
+  .page-taches .page-head { padding: 1rem; }
   .page-taches .kpi-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-pennylane .pl-hero { padding: 1.2rem 1.15rem; }
 }

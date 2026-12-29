@@ -12,7 +12,7 @@
     <script src="{{ asset('js/orbit-theme.js') }}"></script>
     <!-- Couleur de toile posée sur <html> seul : le body reste transparent,
          sinon il masque le fond animé (aurora) de la couche NIM. -->
-    <style>html{background:#101010}html[data-theme="light"]{background:#F1F4F8}</style>
+    <style>html{background:#101010}html[data-theme="light"]{background:#F2F3F5}</style>
     <!-- Dépendances front servies localement : l'interface ne dépend d'aucun CDN
          externe. Un réseau qui bloque jsdelivr / Google Fonts ne change plus le rendu. -->
     <link href="{{ asset('vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
@@ -25,16 +25,24 @@
     <link rel="preload" href="{{ url_for('static', filename='vendor/figtree/fonts/figtree-6.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ url_for('static', filename='vendor/figtree/fonts/figtree-8.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link href="{{ asset('vendor/figtree/figtree.css') }}" rel="stylesheet">
+    <link rel="preload" href="{{ url_for('static', filename='vendor/schibsted-grotesk/fonts/schibsted-grotesk-400-900-normal-latin-2ca27f2a.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link href="{{ asset('vendor/schibsted-grotesk/font.css') }}" rel="stylesheet">
+    <link href="{{ asset('vendor/commit-mono/font.css') }}" rel="stylesheet">
     <!-- Composants legacy (structure) puis design system Orbit (source unique, en dernier) -->
     <link href="{{ asset('css/orbit-system.css') }}" rel="stylesheet">
     <link href="{{ asset('css/orbit.css') }}" rel="stylesheet">
     <link href="{{ asset('css/orbit-nim.css') }}" rel="stylesheet">
+    <link href="{{ asset('css/orbit-sparkle.css') }}" rel="stylesheet">
+    <link href="{{ asset('css/orbit-light.css') }}" rel="stylesheet">
+    <link href="{{ asset('css/orbit-suivi-temps.css') }}" rel="stylesheet">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
-    <meta name="theme-color" content="{{ '#F1F4F8' if (request.cookies.get('theme') or 'dark') == 'light' else '#101010' }}">
+    <meta name="theme-color" content="{{ '#F2F3F5' if (request.cookies.get('theme') or 'dark') == 'light' else '#101010' }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="JMH Orbit">
-    <link rel="icon" type="image/svg+xml" href="{{ asset('img/logo-orbit.svg') }}">
-    <link rel="apple-touch-icon" href="{{ asset('img/logo-orbit.png') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('img/app-icons/icon-32.png') }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ asset('img/app-icons/icon-16.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('img/app-icons/icon-180.png') }}">
+    <link rel="shortcut icon" href="{{ asset('img/app-icons/favicon.ico') }}">
     {% block extra_css %}{% endblock %}
 </head>
 <body class="app-shell {% block body_class %}{% endblock %}" data-logo-orbit="{{ asset('img/logo-jmh-orbit.png') }}">
@@ -198,6 +206,10 @@
     <script src="{{ asset('js/orbit-base.js') }}" defer></script>
     <script src="{{ asset('js/orbit-stars.js') }}" defer></script>
     <script src="{{ asset('js/orbit-view-toggle.js') }}" defer></script>
+    {% if current_user.is_authenticated %}
+    {% include 'includes/suivi_temps_widget.html' %}
+    <script src="{{ asset('js/suivi-temps.js') }}" defer></script>
+    {% endif %}
     {% block extra_js %}{% endblock %}
 </body>
 </html>

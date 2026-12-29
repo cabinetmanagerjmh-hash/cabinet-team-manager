@@ -12,23 +12,23 @@
     .wf-card small { color: var(--text-tertiary); }
     .wf-back { color: var(--text-tertiary); text-decoration: none; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 6px; }
     .wf-back:hover { color: var(--orange-text); }
-    .wf-count { background: rgba(31,106,136,0.14); color: var(--orange-text); font-weight: 700;
-        border-radius: 20px; padding: 2px 10px; font-size: 0.75rem; float: right; }
-    .cl-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-    .cl-table th { padding: 8px 6px; color: var(--text-tertiary); font-weight: 600;
-        border-bottom: 1px solid var(--border-color); text-align: center; white-space: nowrap; font-size: 0.72rem; }
+    .wf-count { background: rgba(31,106,136,0.14); color: var(--orange-text); font-weight: 600;
+        border-radius: 6px; padding: 2px 10px; font-size: 0.75rem; float: right; }
+    .cl-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+    .cl-table th { padding: 8px 6px; color: var(--text-tertiary); font-weight: 500;
+        border-bottom: 1px solid var(--border-color); text-align: center; white-space: nowrap; font-size: 0.75rem; }
     .cl-table th.cl-th-left { text-align: left; padding-left: 12px; }
     .cl-table td { padding: 7px 6px; border-bottom: 1px solid var(--border-color); text-align: center; }
     .cl-table tbody tr:hover { background: var(--bg-card-hover); }
     .cl-td-dossier { text-align: left !important; padding-left: 12px !important; white-space: nowrap; }
-    .cl-td-dossier strong { color: var(--text-primary); display: block; font-size: 0.8rem; }
+    .cl-td-dossier strong { color: var(--text-primary); display: block; font-size: 0.875rem; }
     .cl-td-dossier small { color: var(--text-tertiary); display: block; max-width: 190px;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cl-collab { width: 22px; height: 22px; border-radius: 50%; background: var(--orange-subtle);
-        color: var(--orange-text); font-size: 0.6rem; font-weight: 700; display: inline-flex; align-items: center;
+        color: var(--orange-text); font-size: 0.75rem; font-weight: 600; display: inline-flex; align-items: center;
         justify-content: center; }
     /* Compteur prochaine échéance */
-    .badge-j { border-radius: 20px; padding: 3px 10px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+    .badge-j { border-radius: 6px; padding: 3px 10px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
     .badge-j.b-soon { background: rgba(239,83,80,0.15); color: var(--danger-ink); }
     .badge-j.b-norm { background: rgba(31,106,136,0.14); color: var(--orange-text); }
     .badge-j.b-late { background: rgba(239,83,80,0.22); color: #ef5350; }
@@ -36,7 +36,7 @@
     .sym { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center;
         justify-content: center; font-size: 0.8rem; cursor: pointer; border: 2px solid transparent;
         user-select: none; transition: transform 0.08s ease; }
-    .sym:hover { transform: scale(1.18); }
+    .sym:hover { transform: scale(1.08); }
     .sym i { font-size: 0.85rem; line-height: 1; }
     .sym-st-solde   { background: var(--success); color: #fff; }
     .sym-st-declare { background: var(--orange-primary); color: #fff; }
@@ -47,22 +47,21 @@
     /* Pastille info Pennylane (dossier relié) : coin de la case */
     /* Couleurs (demande) : vert = acceptée/déclarée, orangé = en cours, rouge = en retard */
     .sym-pl { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px;
-        border-radius: 50%; background: var(--info); border: 1.5px solid var(--bg-card);
-        box-shadow: 0 0 6px rgba(66, 165, 245, 0.55); }
+        border-radius: 50%; background: var(--info); border: 1.5px solid var(--bg-card); }
     /* Case entière colorée (demande) : le symbole LUI-MÊME devient vert/orange/bleu/gris/rouge selon le statut Pennylane */
     .sym-pl-static { background: var(--info); color: #fff; cursor: default; }
     .sym-pl-static:hover { transform: none; }
-    .sym-pl-ok { background: var(--success); box-shadow: 0 0 6px rgba(76, 175, 80, 0.6); color: #fff; }
-    .sym-pl-progress { background: var(--warning); box-shadow: 0 0 6px rgba(255, 152, 0, 0.6); color: #fff; }
-    .sym-pl-ready { background: var(--info); box-shadow: 0 0 6px rgba(66, 165, 245, 0.6); color: #fff; }
-    .sym-pl-todo { background: #757575; box-shadow: 0 0 6px rgba(117, 117, 117, 0.5); color: #fff; }
-    .sym-pl-late { background: var(--danger); box-shadow: 0 0 6px rgba(239, 83, 80, 0.6); color: #fff; }
+    .sym-pl-ok { background: var(--success); color: #fff; }
+    .sym-pl-progress { background: var(--warning); color: #fff; }
+    .sym-pl-ready { background: var(--info); color: #fff; }
+    .sym-pl-todo { background: #757575; color: #fff; }
+    .sym-pl-late { background: var(--danger); color: #fff; }
     td[data-kind] { position: relative; }
     .cl-legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 0.75rem; color: var(--text-tertiary); }
     .cl-legend .sym { cursor: default; transform: scale(0.85); }
     .btn-pl-sync {
         width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-color);
-        background: var(--bg-card-hover); color: var(--text-tertiary); font-size: 0.68rem;
+        background: var(--bg-card-hover); color: var(--text-tertiary); font-size: 0.8125rem;
         display: inline-flex; align-items: center; justify-content: center;
         cursor: pointer; flex-shrink: 0; padding: 0; transition: all .15s ease;
     }
@@ -80,12 +79,12 @@
     .cl-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; }
     .cl-filter-row + .cl-filter-row { border-top: 1px dashed var(--border-color); }
     .cl-filter-label { font-size: 0.75rem; font-weight: 500; color: var(--text-tertiary); text-transform: none; letter-spacing: 0.01em; min-width: 92px; }
-    .cl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); font-size: 0.74rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .cl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); font-size: 0.8125rem; font-weight: 500; cursor: pointer; transition: all 0.15s ease; }
     .cl-chip:hover { border-color: var(--orange-primary); color: var(--orange-text); }
     .cl-chip.active { background: var(--orange-subtle); border-color: var(--orange-primary); color: var(--orange-text); }
-    .cl-chip .cl-collab { width: 18px; height: 18px; font-size: 0.55rem; }
+    .cl-chip .cl-collab { width: 20px; height: 20px; font-size: 0.6875rem; }
     .cl-chip-reset { margin-left: auto; }
-    .cl-filter-count { font-size: 0.74rem; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+    .cl-filter-count { font-size: 0.75rem; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
     .cl-hide { display: none !important; }
     .cl-table td.cl-dim { opacity: 0.25; }
     .btn-pl-detail.active-detail { color: var(--orange-text); border-color: var(--orange-primary); background: rgba(31,106,136,.12); }
@@ -98,10 +97,10 @@
     /* Affordance de clic : halo au survol d'une case changeable */
     .sym[data-field]:hover { box-shadow: 0 0 0 3px var(--orange-subtle); }
     /* Indicateur de retards sous la lettre de mois */
-    .cl-th-flag { display: block; font-size: 0.58rem; font-weight: 700; color: var(--danger-ink);
+    .cl-th-flag { display: block; font-size: 0.75rem; font-weight: 600; color: var(--danger-ink);
         line-height: 1; margin-top: 1px; }
     /* Bandeau synchro Pennylane : plus compact */
-    .cl-pl-banner { padding: .45rem .75rem !important; font-size: .74rem !important; margin-bottom: .5rem !important; }
+    .cl-pl-banner { padding: .45rem .75rem !important; font-size: .8125rem !important; margin-bottom: .5rem !important; }
 </style>
 {% endblock %}
 
@@ -257,7 +256,7 @@
 
 <div class="card-premium">
 {% if data.taxe in ('tva_mensuel', 'tva_trimestriel') %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mb-2 rounded-3 cl-pl-banner" style="background:var(--bg-card-hover);border:1px solid var(--border-color);font-size:0.76rem;">
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 mb-2 rounded-3 cl-pl-banner" style="background:var(--bg-card-hover);border:1px solid var(--border-color);font-size:0.8125rem;">
     <span id="plSyncBannerText">
         {% if pl_last_sync is defined and pl_last_sync and pl_last_sync.quand %}
         <i class="bi bi-cloud-check me-1" style="color:var(--info);"></i>
@@ -270,7 +269,7 @@
         {% endif %}
     </span>
     {% if current_user.role in ('admin', 'manager') %}
-    <button type="button" class="btn-premium btn-premium-secondary btn-press py-1 px-2" style="font-size:0.7rem;" onclick="plVerifyNow(this)">
+    <button type="button" class="btn-premium btn-premium-secondary btn-press py-1 px-2" style="font-size:0.8125rem;" onclick="plVerifyNow(this)">
         <i class="bi bi-arrow-repeat me-1"></i>Vérifier maintenant
     </button>
     {% endif %}
@@ -305,7 +304,7 @@
     <div class="card-header-premium d-flex justify-content-between align-items-center flex-wrap gap-2">
         <h6 class="mb-0">{{ data.grille|length }} dossier{{ 's' if data.grille|length != 1 }} — cliquez sur un symbole pour changer son statut</h6>
         <div class="d-flex align-items-center gap-2">
-            <span class="text-tertiary" style="font-size:0.72rem;">Chaque colonne = la période déclarée (ex. juillet → dépôt 24 août)</span>
+            <span class="text-tertiary" style="font-size:0.8125rem;">Chaque colonne = la période déclarée (ex. juillet → dépôt 24 août)</span>
             <button type="button" class="btn-pl-detail" id="btnPlDetail" title="Afficher / masquer le détail des statuts" onclick="togglePlDetail(this)">
                 <i class="bi bi-question-lg"></i>
             </button>
@@ -348,8 +347,8 @@
                                 {% endif %}
                             </div>
                         </td>
-                        <td class="text-tertiary" style="font-size:0.72rem;">{{ g.regime | upper }}</td>
-                        <td class="text-tertiary" style="font-size:0.72rem;">
+                        <td class="text-tertiary" style="font-size:0.8125rem;">{{ g.regime | capitalize }}</td>
+                        <td class="text-tertiary" style="font-size:0.8125rem;">
                             {% if taxe in ('tva_mensuel', 'tva_trimestriel') %}le {{ oblig_cols[0].jour if oblig_cols else 15 }} du mois suivant
                             {% elif taxe == 'tva_ca12' %}acomptes juil. + déc. · décl. 15 mai
                             {% elif taxe == 'is' %}15/03 · 15/06 · 15/09 · 15/12 + 15/05

@@ -27,6 +27,9 @@
         <a href="{{ url_for('agenda') }}" class="sidebar-nav-item {% if request.endpoint == 'agenda' %}active{% endif %}">
             <i class="bi bi-calendar2-week"></i><span>Agenda</span>
         </a>
+        <a href="{{ url_for('suivi_temps') }}" class="sidebar-nav-item {% if request.endpoint == 'suivi_temps' %}active{% endif %}">
+            <i class="bi bi-stopwatch"></i><span>Suivi de temps</span>
+        </a>
 
         <div class="sidebar-section-title">Espace de travail</div>
         {% if is_mgr %}

@@ -1,0 +1,55 @@
+/* ============================================================
+   ÉTOILES + HALO — seuls effets conservés de la piste maquette.
+   Chargé en dernier (après orbit-nim.css).
+   Couleur = accent de marque (--amber, azur) : aucun token cuivre.
+   ============================================================ */
+
+/* --- Étoiles scintillantes (4 branches) : logo, item actif, bouton flottant --- */
+@keyframes orbitSparkle {
+  0%, 100% { opacity: .18; transform: scale(.7) rotate(0deg); }
+  50%      { opacity: .9;  transform: scale(1) rotate(12deg); }
+}
+.app-brand-icon::before, .app-brand-icon::after,
+.sidebar-nav-item.active::after,
+#assistantFab::before, #assistantFab::after {
+  content: "";
+  position: absolute;
+  width: 9px; height: 9px;
+  background: var(--amber);
+  pointer-events: none;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 0 C55 38 62 45 100 50 C62 55 55 62 50 100 C45 62 38 55 0 50 C38 45 45 38 50 0 Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 0 C55 38 62 45 100 50 C62 55 55 62 50 100 C45 62 38 55 0 50 C38 45 45 38 50 0 Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  animation: orbitSparkle 2.8s ease-in-out infinite;
+  z-index: 2;
+}
+
+.app-brand-icon { position: relative; }
+.app-brand-icon::before { top: -4px; right: 3px; width: 7px; height: 7px; animation-delay: .3s; }
+.app-brand-icon::after  { bottom: 1px; right: -5px; width: 5px; height: 5px; animation-delay: 1.5s; }
+
+.sidebar-nav-item { position: relative; }
+.sidebar-nav-item.active::after {
+  top: 50%; right: .7rem; margin-top: -3.5px;
+  width: 7px; height: 7px; animation-delay: .7s;
+}
+
+#assistantFab::before { top: -7px; right: -4px; width: 9px; height: 9px; }
+#assistantFab::after  { bottom: -5px; left: -6px; width: 6px; height: 6px; animation-delay: 1.3s; }
+
+/* --- Halo du bouton flottant ASTRO --- */
+body #assistantFab,
+html[data-theme="dark"] body #assistantFab {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 20%, transparent),
+              0 12px 28px -14px rgba(0, 0, 0, .5) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-brand-icon::before, .app-brand-icon::after,
+  .sidebar-nav-item.active::after,
+  #assistantFab::before, #assistantFab::after {
+    animation: none !important;
+    opacity: .6;
+  }
+}

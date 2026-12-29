@@ -1,0 +1,59 @@
+{# Réglage personnel du suivi de temps — inclus dans /profil et /settings. #}
+<div class="card-premium mb-3" id="tmSeuilCard">
+    <div class="card-header-premium">
+        <h5 class="mb-0"><i class="bi bi-stopwatch me-2" style="color: var(--orange-text);"></i>Suivi de temps</h5>
+    </div>
+    <div class="card-body-premium">
+        <p class="text-tertiary small mb-3">
+            Le chrono se met en pause automatiquement après une période sans activité souris, puis reprend au premier mouvement.
+        </p>
+        <form id="tmSeuilForm" class="tm-seuil-row" novalidate>
+            <label class="form-label-premium mb-0" for="tmSeuilInput">Seuil d'inactivité</label>
+            <input type="number" class="input-premium" id="tmSeuilInput" name="minutes" min="1" max="120" step="1"
+                   value="{{ current_user.seuil_inactivite_min or 5 }}" required>
+            <span class="text-tertiary small">minutes (1 à 120)</span>
+            <button type="submit" class="btn-premium btn-premium-primary btn-sm">
+                <i class="bi bi-save me-1"></i>Enregistrer
+            </button>
+        </form>
+    </div>
+</div>
+<script>
+(function () {
+    var form = document.getElementById('tmSeuilForm');
+    var input = document.getElementById('tmSeuilInput');
+    if (!form || !input) { return; }
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var minutes = parseInt(input.value, 10);
+        if (!minutes || minutes < 1 || minutes > 120) {
+            if (window.showToast) { window.showToast('Le seuil doit être compris entre 1 et 120 minutes.', 'warning'); }
+            input.focus();
+            return;
+        }
+        var btn = form.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        fetch('/api/suivi-temps/seuil', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ minutes: minutes })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            btn.disabled = false;
+            if (res && res.ok) {
+                input.value = res.seuil_minutes;
+                var widget = document.getElementById('tmWidget');
+                if (widget) { widget.dataset.seuil = String(res.seuil_minutes); }
+                var fab = document.getElementById('tmFab');
+                if (fab) { fab.title = 'Saisie du temps (Alt+T) — pause auto ' + res.seuil_minutes + ' min'; }
+                if (window.showToast) { window.showToast(res.message || 'Seuil enregistré.', 'success'); }
+            } else if (window.showToast) {
+                window.showToast((res && res.message) || 'Enregistrement impossible.', 'danger');
+            }
+        }).catch(function () {
+            btn.disabled = false;
+            if (window.showToast) { window.showToast('Erreur réseau.', 'danger'); }
+        });
+    });
+})();
+</script>

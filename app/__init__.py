@@ -547,6 +547,15 @@ with app.app_context():
                             app.logger.info(f"Added column {col} to users")
                     except Exception as e2:
                         app.logger.warning(f"Could not add {col}: {e2}")
+        if 'suivi_temps' in inspector.get_table_names():
+            st_cols = [c['name'] for c in inspector.get_columns('suivi_temps')]
+            if 'sous_categorie' not in st_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(db.text("ALTER TABLE suivi_temps ADD COLUMN sous_categorie VARCHAR(80)"))
+                        app.logger.info("Added sous_categorie column to suivi_temps")
+                except Exception as e2:
+                    app.logger.warning(f"Could not add sous_categorie: {e2}")
     except Exception as e:
         app.logger.warning(f"Migration error (new columns): {e}")
 

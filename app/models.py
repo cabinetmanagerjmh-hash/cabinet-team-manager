@@ -818,6 +818,9 @@ class SuiviTemps(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     tache_id = db.Column(db.Integer, db.ForeignKey('taches.id', ondelete='SET NULL'), nullable=True, index=True)
     dossier_id = db.Column(db.Integer, db.ForeignKey('dossiers.id', ondelete='SET NULL'), nullable=True, index=True)
+    # Renseignée pour les suivis « Pas spécifique » (formation, réunion…) :
+    # snapshot du nom de la sous-catégorie personnelle de l'utilisateur.
+    sous_categorie = db.Column(db.String(80), nullable=True, index=True)
     libelle = db.Column(db.String(200), nullable=False)
     debut = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     fin = db.Column(db.DateTime, nullable=True)
@@ -838,3 +841,21 @@ class SuiviTemps(db.Model):
 
     def __repr__(self):
         return f'<SuiviTemps {self.id} {self.libelle}>'
+
+
+class SuiviSousCategorie(db.Model):
+    """Sous-catégorie personnelle d'un utilisateur pour les suivis « Pas spécifique »."""
+    __tablename__ = 'suivi_sous_categories'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'nom', name='uq_suivi_sous_categories_user_nom'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    nom = db.Column(db.String(80), nullable=False)
+    ordre = db.Column(db.Integer, nullable=False, default=0)
+    cree_le = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('suivi_sous_categories', lazy='dynamic'))
+
+    def __repr__(self):
+        return f'<SuiviSousCategorie {self.id} {self.nom}>'

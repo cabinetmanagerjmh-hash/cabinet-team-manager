@@ -7,7 +7,8 @@
      data-pause-url="{{ url_for('api_suivi_temps_pause') }}"
      data-terminer-url="{{ url_for('api_suivi_temps_terminer') }}"
      data-seuil-url="{{ url_for('api_suivi_temps_seuil') }}"
-     data-taches-url="{{ url_for('api_suivi_temps_taches') }}">
+     data-taches-url="{{ url_for('api_suivi_temps_taches') }}"
+     data-sous-categories-url="{{ url_for('api_suivi_temps_sous_categories') }}">
 
     <button type="button" class="tm-fab" id="tmFab" title="Saisie du temps (Alt+T)" aria-label="Saisie du temps (Alt+T)" aria-expanded="false" aria-controls="tmPanel">
         <span class="tm-fab-icon"><i class="bi bi-stopwatch"></i></span>
@@ -59,7 +60,21 @@
                             </select>
                             <div class="tm-field-error" id="stDossierErr" role="alert"></div>
                         </div>
-                        <div class="mb-3">
+                        <div class="mb-3" id="stSousCategorieWrap" hidden>
+                            <label class="form-label-premium" for="stSousCategorie">Sous-catégorie <span class="text-tertiary" style="font-weight: 400;">(optionnel)</span></label>
+                            <select class="form-select select-premium" id="stSousCategorie">
+                                <option value="">Aucune sous-catégorie</option>
+                            </select>
+                            <div class="mt-2" id="stNouvelleSousCategorieWrap" hidden>
+                                <label class="form-label-premium" for="stNouvelleSousCategorie">Nom de la sous-catégorie <span class="tm-required">*</span></label>
+                                <input type="text" class="input-premium" id="stNouvelleSousCategorie" maxlength="80"
+                                       placeholder="Ex. Formation, Réunion interne…" autocomplete="off">
+                                <div class="tm-field-error" id="stNouvelleSousCategorieErr" role="alert"></div>
+                            </div>
+                            <div class="tm-subcat-list" id="stSousCategorieChips"></div>
+                            <div class="form-text text-tertiary small mt-1">Vos sous-catégories « Pas spécifique » sont personnelles : créez-les, réutilisez-les ou supprimez-les librement.</div>
+                        </div>
+                        <div class="mb-3" id="stTacheBlock">
                             <label class="form-label-premium" for="stTache">Tâche liée <span class="text-tertiary" style="font-weight: 400;">(optionnel)</span></label>
                             <select class="form-select select-premium" id="stTache" name="tache_id" disabled>
                                 <option value="">Aucune tâche liée</option>

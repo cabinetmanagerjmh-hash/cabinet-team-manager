@@ -15,13 +15,15 @@ import pytest
 @pytest.fixture(autouse=True)
 def _reset_suivi(flask_app):
     from app import db
-    from app.models import SuiviTemps
+    from app.models import SuiviTemps, SuiviSousCategorie
     with flask_app.app_context():
         SuiviTemps.query.delete()
+        SuiviSousCategorie.query.delete()
         db.session.commit()
     yield
     with flask_app.app_context():
         SuiviTemps.query.delete()
+        SuiviSousCategorie.query.delete()
         db.session.commit()
 
 
@@ -356,6 +358,81 @@ def test_session_orpheline_cloturee_et_demarrage_libere(flask_app, st_data, memb
     r = _demarrer(membre_client, 'Nouvelle tâche', st_data['ds'])
     assert r.status_code == 200
     assert r.get_json()['active']['libelle'] == 'Nouvelle tâche'
+
+
+def test_demarrer_pas_specifique_et_sous_categories(flask_app, st_data, membre_client, horloge):
+    from app.models import SuiviSousCategorie, User
+
+    # Le mode « Pas spécifique » exige le drapeau explicite (sans quoi le dossier reste obligatoire).
+    r = membre_client.post('/api/suivi-temps/demarrer', json={
+        'libelle': 'Formation TVA', 'sous_categorie': 'Formation',
+    })
+    assert r.status_code == 400
+
+    r = membre_client.post('/api/suivi-temps/demarrer', json={
+        'libelle': 'Formation TVA', 'sans_dossier': True, 'sous_categorie': 'Formation',
+    })
+    assert r.status_code == 200
+    active = r.get_json()['active']
+    assert active['sans_dossier'] is True
+    assert active['dossier_id'] is None
+    assert active['dossier_numero'] is None
+    assert active['sous_categorie'] == 'Formation'
+
+    with flask_app.app_context():
+        u = User.query.filter_by(email='membre@test.local').first()
+        scs = SuiviSousCategorie.query.filter_by(user_id=u.id).all()
+        assert [s.nom for s in scs] == ['Formation']
+
+    actif = membre_client.get('/api/suivi-temps/actif').get_json()
+    assert [s['nom'] for s in actif['sous_categories']] == ['Formation']
+
+    _avancer(horloge, 90)
+    r = membre_client.post('/api/suivi-temps/terminer', json={}).get_json()
+    assert r['entry']['sous_categorie'] == 'Formation'
+    assert r['entry']['sans_dossier'] is True
+
+    data = membre_client.get('/api/suivi-temps/entrees?debut=2026-06-15&fin=2026-06-15&sans_dossier=1').get_json()
+    assert len(data['entrees']) == 1
+    assert data['entrees'][0]['libelle'] == 'Formation TVA'
+    assert data['entrees'][0]['sous_categorie'] == 'Formation'
+
+    data_sc = membre_client.get('/api/suivi-temps/entrees?debut=2026-06-15&fin=2026-06-15&sous_categorie=formation').get_json()
+    assert len(data_sc['entrees']) == 1
+    data_autre = membre_client.get('/api/suivi-temps/entrees?debut=2026-06-15&fin=2026-06-15&sous_categorie=Autre').get_json()
+    assert data_autre['entrees'] == []
+
+
+def test_sous_categories_crud_et_isolation(flask_app, st_data, membre_client, admin_client):
+    r = membre_client.post('/api/suivi-temps/sous-categories', json={'nom': 'Formation'})
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data['sous_categorie']['nom'] == 'Formation'
+
+    # Doublon insensible à la casse : renvoie l'entrée existante.
+    r2 = membre_client.post('/api/suivi-temps/sous-categories', json={'nom': 'formation'})
+    assert r2.get_json()['sous_categorie']['id'] == data['sous_categorie']['id']
+
+    # Plusieurs sous-catégories personnelles par utilisateur.
+    r3 = membre_client.post('/api/suivi-temps/sous-categories', json={'nom': 'Réunion interne'})
+    assert [s['nom'] for s in r3.get_json()['sous_categories']] == ['Formation', 'Réunion interne']
+    assert membre_client.post('/api/suivi-temps/sous-categories', json={'nom': '  '}).status_code == 400
+
+    sc_id = data['sous_categorie']['id']
+
+    # Un autre membre ne voit pas la liste et ne peut pas supprimer la sous-catégorie.
+    autre = _login_autre(flask_app)
+    assert autre.get('/api/suivi-temps/sous-categories').get_json()['sous_categories'] == []
+    assert autre.delete(f'/api/suivi-temps/sous-categories/{sc_id}').status_code == 403
+
+    # L'admin retrouve « Pas spécifique » et les sous-catégories dans les filtres de la page.
+    html = admin_client.get('/suivi-temps').get_data(as_text=True)
+    assert 'Pas spécifique' in html
+    assert 'Formation' in html
+
+    r = membre_client.delete(f'/api/suivi-temps/sous-categories/{sc_id}')
+    assert r.status_code == 200
+    assert [s['nom'] for s in r.get_json()['sous_categories']] == ['Réunion interne']
 
 
 def test_demarrer_cree_une_nouvelle_tache(flask_app, st_data, membre_client, horloge):

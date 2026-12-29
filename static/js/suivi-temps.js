@@ -16,7 +16,8 @@
         pauseUrl: root.dataset.pauseUrl,
         terminerUrl: root.dataset.terminerUrl,
         seuilUrl: root.dataset.seuilUrl,
-        tachesUrl: root.dataset.tachesUrl
+        tachesUrl: root.dataset.tachesUrl,
+        sousCategoriesUrl: root.dataset.sousCategoriesUrl
     };
 
     var fab = document.getElementById('tmFab');
@@ -39,10 +40,17 @@
     var dossierSelect = document.getElementById('stDossier');
     var dossierFiltre = document.getElementById('stDossierFiltre');
     var dossierErr = document.getElementById('stDossierErr');
+    var tacheBlock = document.getElementById('stTacheBlock');
     var tacheSelect = document.getElementById('stTache');
     var nouvelleTacheWrap = document.getElementById('stNouvelleTacheWrap');
     var nouvelleTacheInput = document.getElementById('stNouvelleTache');
     var nouvelleTacheErr = document.getElementById('stNouvelleTacheErr');
+    var sousCategorieWrap = document.getElementById('stSousCategorieWrap');
+    var sousCategorieSelect = document.getElementById('stSousCategorie');
+    var nouvelleSousCategorieWrap = document.getElementById('stNouvelleSousCategorieWrap');
+    var nouvelleSousCategorieInput = document.getElementById('stNouvelleSousCategorie');
+    var nouvelleSousCategorieErr = document.getElementById('stNouvelleSousCategorieErr');
+    var sousCategorieChips = document.getElementById('stSousCategorieChips');
     var submitBtn = document.getElementById('stStartSubmit');
     var seuilLabel = document.getElementById('stSeuilLabel');
 
@@ -50,6 +58,7 @@
     var active = null;
     var seuilMinutes = cfg.seuilInitial;
     var dossiersCache = [];
+    var sousCategories = [];
     var baseSecondes = 0;
     var basePerf = performance.now();
     var lastActivityAt = Date.now();
@@ -144,7 +153,7 @@
         panelLibelle.textContent = active.libelle || 'Sans libellé';
         var dossierTxt = active.dossier_numero
             ? (active.dossier_numero + (active.dossier_intitule ? ' — ' + active.dossier_intitule : ''))
-            : 'Sans dossier';
+            : ('Pas spécifique' + (active.sous_categorie ? ' · ' + active.sous_categorie : ''));
         if (active.tache_titre) { dossierTxt += ' · ' + active.tache_titre; }
         panelDossier.textContent = dossierTxt;
 
@@ -190,6 +199,7 @@
                     if (seuilLabel) { seuilLabel.textContent = String(seuilMinutes); }
                 }
                 if (Array.isArray(data.dossiers)) { dossiersCache = data.dossiers; }
+                if (Array.isArray(data.sous_categories)) { sousCategories = data.sous_categories; }
                 syncBase(data.active);
                 lastActivityAt = Date.now();
                 idleSignalSent = !!(active && active.statut === 'en_pause');
@@ -323,6 +333,10 @@
         opt0.value = '';
         opt0.textContent = dossiersCache.length ? 'Choisir un dossier…' : 'Chargement des dossiers…';
         dossierSelect.appendChild(opt0);
+        var optNone = document.createElement('option');
+        optNone.value = '__none__';
+        optNone.textContent = 'Pas spécifique';
+        dossierSelect.appendChild(optNone);
         var matchCourant = false;
         dossiersCache.forEach(function (d) {
             var texte = d.numero + ' — ' + d.intitule;
@@ -333,13 +347,124 @@
             dossierSelect.appendChild(o);
             if (String(d.id) === courant) { matchCourant = true; }
         });
-        if (courant && matchCourant) { dossierSelect.value = courant; }
+        if (courant === '__none__') {
+            dossierSelect.value = '__none__';
+        } else if (courant && matchCourant) {
+            dossierSelect.value = courant;
+        }
+    }
+
+    function estPasSpecifique() {
+        return !!(dossierSelect && dossierSelect.value === '__none__');
+    }
+
+    function majNouvelleSousCategorie() {
+        if (!sousCategorieSelect) { return; }
+        var neuf = sousCategorieSelect.value === '__new__';
+        if (nouvelleSousCategorieWrap) { nouvelleSousCategorieWrap.hidden = !neuf; }
+        if (neuf && nouvelleSousCategorieInput) {
+            setTimeout(function () { nouvelleSousCategorieInput.focus(); }, 30);
+        }
+        if (!neuf && nouvelleSousCategorieErr) { nouvelleSousCategorieErr.textContent = ''; }
+    }
+
+    function renderChips() {
+        if (!sousCategorieChips) { return; }
+        sousCategorieChips.innerHTML = '';
+        sousCategories.forEach(function (sc) {
+            var chip = document.createElement('span');
+            chip.className = 'tm-subcat-chip';
+            var label = document.createElement('span');
+            label.textContent = sc.nom;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tm-subcat-del';
+            btn.dataset.scId = String(sc.id);
+            btn.title = 'Supprimer la sous-catégorie';
+            btn.setAttribute('aria-label', 'Supprimer ' + sc.nom);
+            btn.innerHTML = '<i class="bi bi-x-lg"></i>';
+            chip.appendChild(label);
+            chip.appendChild(btn);
+            sousCategorieChips.appendChild(chip);
+        });
+    }
+
+    function remplirSousCategories() {
+        if (!sousCategorieSelect) { return; }
+        var courant = sousCategorieSelect.value;
+        sousCategorieSelect.innerHTML = '<option value="">Aucune sous-catégorie</option>';
+        sousCategories.forEach(function (sc) {
+            var o = document.createElement('option');
+            o.value = sc.nom;
+            o.textContent = sc.nom;
+            sousCategorieSelect.appendChild(o);
+        });
+        var optNew = document.createElement('option');
+        optNew.value = '__new__';
+        optNew.textContent = '＋ Nouvelle sous-catégorie…';
+        sousCategorieSelect.appendChild(optNew);
+        var existe = false;
+        for (var i = 0; i < sousCategorieSelect.options.length; i++) {
+            if (sousCategorieSelect.options[i].value === courant) { existe = true; break; }
+        }
+        if (courant && existe) { sousCategorieSelect.value = courant; }
+        renderChips();
+        majNouvelleSousCategorie();
+    }
+
+    function chargerSousCategories() {
+        if (!cfg.sousCategoriesUrl) { return Promise.resolve(); }
+        return fetch(cfg.sousCategoriesUrl, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (data && data.ok && Array.isArray(data.sous_categories)) {
+                    sousCategories = data.sous_categories;
+                    remplirSousCategories();
+                }
+            })
+            .catch(function () {});
+    }
+
+    function majModeDossier() {
+        var sansDossier = estPasSpecifique();
+        if (sousCategorieWrap) { sousCategorieWrap.hidden = !sansDossier; }
+        if (tacheBlock) { tacheBlock.hidden = sansDossier; }
+        if (dossierFiltre) { dossierFiltre.hidden = sansDossier; }
+        if (dossierErr) { dossierErr.textContent = ''; }
+        if (sansDossier) {
+            chargerSousCategories();
+        } else {
+            if (sousCategorieSelect) { sousCategorieSelect.value = ''; }
+            if (nouvelleSousCategorieWrap) { nouvelleSousCategorieWrap.hidden = true; }
+            if (nouvelleSousCategorieInput) { nouvelleSousCategorieInput.value = ''; }
+            if (nouvelleSousCategorieErr) { nouvelleSousCategorieErr.textContent = ''; }
+        }
+    }
+
+    function supprimerSousCategorie(id) {
+        if (!id) { return; }
+        fetch(cfg.sousCategoriesUrl + '/' + encodeURIComponent(id), {
+            method: 'DELETE',
+            credentials: 'same-origin'
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res && res.ok) {
+                    sousCategories = res.sous_categories || [];
+                    remplirSousCategories();
+                    toast('Sous-catégorie supprimée.', 'success');
+                } else if (res && res.message) {
+                    toast(res.message, 'warning');
+                }
+            })
+            .catch(function () { toast('Erreur réseau.', 'danger'); });
     }
 
     function resetErreurs() {
         if (libelleErr) { libelleErr.textContent = ''; }
         if (dossierErr) { dossierErr.textContent = ''; }
         if (nouvelleTacheErr) { nouvelleTacheErr.textContent = ''; }
+        if (nouvelleSousCategorieErr) { nouvelleSousCategorieErr.textContent = ''; }
     }
 
     function majNouvelleTache() {
@@ -405,8 +530,15 @@
         autoTacheTitre = '';
         if (nouvelleTacheWrap) { nouvelleTacheWrap.hidden = true; }
         if (nouvelleTacheInput) { nouvelleTacheInput.value = ''; }
+        if (sousCategorieSelect) { sousCategorieSelect.value = ''; }
+        if (nouvelleSousCategorieWrap) { nouvelleSousCategorieWrap.hidden = true; }
+        if (nouvelleSousCategorieInput) { nouvelleSousCategorieInput.value = ''; }
+        if (sousCategorieWrap) { sousCategorieWrap.hidden = true; }
+        if (tacheBlock) { tacheBlock.hidden = false; }
+        if (dossierFiltre) { dossierFiltre.hidden = false; }
         if (seuilLabel) { seuilLabel.textContent = String(seuilMinutes); }
         remplirDossiers('');
+        majModeDossier();
         var m = modal();
         if (m) { m.show(); }
         if (libelleInput) {
@@ -429,35 +561,57 @@
         if (e) { e.preventDefault(); }
         resetErreurs();
         var libelle = (libelleInput.value || '').trim();
-        var dossierId = dossierSelect ? dossierSelect.value : '';
-        var choixTache = tacheSelect ? tacheSelect.value : '';
+        var sansDossier = estPasSpecifique();
+        var dossierId = sansDossier ? '' : (dossierSelect ? dossierSelect.value : '');
+        var choixTache = sansDossier ? '' : (tacheSelect ? tacheSelect.value : '');
         var nouvelleTitre = (nouvelleTacheInput ? nouvelleTacheInput.value : '').trim();
         if (!libelle && choixTache === '__new__' && nouvelleTitre) {
             libelle = nouvelleTitre;
             if (libelleInput) { libelleInput.value = nouvelleTitre; }
         }
+        var choixSousCat = sansDossier && sousCategorieSelect ? sousCategorieSelect.value : '';
+        var nouvelleSousCat = (nouvelleSousCategorieInput ? nouvelleSousCategorieInput.value : '').trim();
+        var sousCategorie = '';
         var ok = true;
         if (!libelle) {
             libelleErr.textContent = 'Indiquez le nom de la tâche.';
             libelleInput.focus();
             ok = false;
         }
-        if (!dossierId) {
+        if (!sansDossier && !dossierId) {
             dossierErr.textContent = 'Choisissez le dossier associé.';
             if (ok && dossierSelect) { dossierSelect.focus(); }
             ok = false;
         }
-        if (choixTache === '__new__' && !nouvelleTitre) {
+        if (!sansDossier && choixTache === '__new__' && !nouvelleTitre) {
             if (nouvelleTacheErr) { nouvelleTacheErr.textContent = 'Indiquez le titre de la nouvelle tâche.'; }
             if (nouvelleTacheInput) { nouvelleTacheInput.focus(); }
             ok = false;
         }
+        if (sansDossier) {
+            if (choixSousCat === '__new__') {
+                if (!nouvelleSousCat) {
+                    if (nouvelleSousCategorieErr) { nouvelleSousCategorieErr.textContent = 'Indiquez le nom de la sous-catégorie.'; }
+                    if (nouvelleSousCategorieInput) { nouvelleSousCategorieInput.focus(); }
+                    ok = false;
+                } else {
+                    sousCategorie = nouvelleSousCat;
+                }
+            } else if (choixSousCat) {
+                sousCategorie = choixSousCat;
+            }
+        }
         if (!ok) { return; }
 
         submitBtn.disabled = true;
-        var tacheId = choixTache && choixTache !== '__new__' ? choixTache : null;
-        var payload = { libelle: libelle, dossier_id: dossierId, tache_id: tacheId };
-        if (choixTache === '__new__') { payload.nouvelle_tache = nouvelleTitre; }
+        var tacheId = !sansDossier && choixTache && choixTache !== '__new__' ? choixTache : null;
+        var payload;
+        if (sansDossier) {
+            payload = { libelle: libelle, sans_dossier: true, sous_categorie: sousCategorie };
+        } else {
+            payload = { libelle: libelle, dossier_id: dossierId, tache_id: tacheId };
+            if (choixTache === '__new__') { payload.nouvelle_tache = nouvelleTitre; }
+        }
         postJSON(cfg.demarrerUrl, payload)
             .then(function (res) {
                 submitBtn.disabled = false;
@@ -471,6 +625,7 @@
                     showPanel(true);
                     toast('Chrono démarré — ' + res.active.libelle, 'success');
                     emitChanged({ started: true });
+                    if (sansDossier) { chargerSousCategories(); }
                 } else if (res && res._status === 409 && res.active) {
                     // Déjà un suivi en cours : on l'affiche sans en créer un second.
                     syncBase(res.active);
@@ -568,7 +723,20 @@
     if (dossierSelect) {
         dossierSelect.addEventListener('change', function () {
             if (dossierErr) { dossierErr.textContent = ''; }
-            chargerTaches(dossierSelect.value);
+            majModeDossier();
+            chargerTaches(estPasSpecifique() ? '' : dossierSelect.value);
+        });
+    }
+    if (sousCategorieSelect) {
+        sousCategorieSelect.addEventListener('change', function () {
+            if (nouvelleSousCategorieErr) { nouvelleSousCategorieErr.textContent = ''; }
+            majNouvelleSousCategorie();
+        });
+    }
+    if (sousCategorieChips) {
+        sousCategorieChips.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-sc-id]');
+            if (btn) { supprimerSousCategorie(btn.dataset.scId); }
         });
     }
     if (tacheSelect) {

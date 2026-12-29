@@ -13,7 +13,7 @@ from flask import render_template, request, jsonify
 from flask_login import login_required, current_user
 
 from . import app, db
-from .models import SuiviTemps, Tache, Dossier, User
+from .models import SuiviTemps, SuiviSousCategorie, Tache, Dossier, User
 from .route_common import (
     borne_utc, membres_visibles_query, dossiers_visibles_query, _tache_accessible,
 )
@@ -99,6 +99,58 @@ def _nettoyer_session(user_id):
     return None
 
 
+def _sous_categories_utilisateur(user_id):
+    """Sous-catégories personnelles « Pas spécifique » d'un utilisateur."""
+    lignes = (
+        SuiviSousCategorie.query
+        .filter(SuiviSousCategorie.user_id == user_id)
+        .order_by(SuiviSousCategorie.ordre.asc(), SuiviSousCategorie.nom.asc())
+        .all()
+    )
+    return [{'id': s.id, 'nom': s.nom} for s in lignes]
+
+
+def _sous_categories_pour_select(user):
+    """Noms de sous-catégories visibles (filtre de la page Suivi de temps)."""
+    if user.role == 'admin':
+        ids = None
+    elif user.role == 'manager':
+        ids = [u.id for u in membres_visibles_query(user).all()]
+    else:
+        ids = [user.id]
+    noms = set()
+    q = SuiviSousCategorie.query
+    if ids is not None:
+        q = q.filter(SuiviSousCategorie.user_id.in_(ids))
+    for s in q.all():
+        if s.nom:
+            noms.add(s.nom)
+    q2 = SuiviTemps.query.filter(SuiviTemps.sous_categorie.isnot(None))
+    if ids is not None:
+        q2 = q2.filter(SuiviTemps.user_id.in_(ids))
+    for (nom,) in q2.with_entities(SuiviTemps.sous_categorie).distinct().all():
+        if nom:
+            noms.add(nom)
+    return sorted(noms, key=lambda s: s.lower())
+
+
+def _assurer_sous_categorie(user_id, nom):
+    """Retourne la sous-catégorie de l'utilisateur, en la créant si besoin."""
+    nom = (nom or '').strip()[:80]
+    if not nom:
+        return None
+    existante = SuiviSousCategorie.query.filter(
+        SuiviSousCategorie.user_id == user_id,
+        db.func.lower(SuiviSousCategorie.nom) == nom.lower(),
+    ).first()
+    if existante:
+        return existante
+    sc = SuiviSousCategorie(user_id=user_id, nom=nom)
+    db.session.add(sc)
+    db.session.flush()
+    return sc
+
+
 def _serialiser(session):
     seuil = _seuil_minutes(session.user) if session.user else SEUIL_DEFAUT_MIN
     duree = session.duree_secondes or 0
@@ -114,6 +166,8 @@ def _serialiser(session):
         'dossier_id': session.dossier_id,
         'dossier_numero': dossier.numero_dossier if dossier else None,
         'dossier_intitule': dossier.intitule if dossier else None,
+        'sans_dossier': session.dossier_id is None,
+        'sous_categorie': session.sous_categorie,
         'user_id': session.user_id,
         'membre': user.nom_complet() if user else None,
         'debut': (session.debut.isoformat() + 'Z') if session.debut else None,
@@ -158,6 +212,7 @@ def suivi_temps():
         peut_filtrer_membres=peut_filtrer,
         membres=membres,
         dossiers=_dossiers_pour_select(current_user),
+        sous_categories=_sous_categories_pour_select(current_user),
     )
 
 
@@ -173,6 +228,7 @@ def api_suivi_temps_actif():
         'active': _serialiser(active) if active else None,
         'seuil_minutes': _seuil_minutes(current_user),
         'dossiers': _dossiers_pour_select(current_user),
+        'sous_categories': _sous_categories_utilisateur(current_user.id),
     })
 
 
@@ -188,54 +244,65 @@ def api_suivi_temps_demarrer():
     if deja is not None:
         return jsonify({'ok': False, 'message': 'Un suivi est déjà en cours.', 'active': _serialiser(deja)}), 409
 
+    sans_dossier = bool(data.get('sans_dossier'))
     dossier = None
-    dossier_id = data.get('dossier_id')
-    if dossier_id:
-        try:
-            dossier = Dossier.query.get(int(dossier_id))
-        except (TypeError, ValueError):
-            dossier = None
-        if dossier is None:
-            return jsonify({'ok': False, 'message': 'Dossier introuvable.'}), 404
-        if not _peut_voir_dossier(dossier, current_user):
-            return jsonify({'ok': False, 'message': 'Accès refusé à ce dossier.'}), 403
-
     tache = None
-    tache_id = data.get('tache_id')
-    if tache_id:
-        try:
-            tache = Tache.query.get(int(tache_id))
-        except (TypeError, ValueError):
-            tache = None
-        if tache is not None and not _tache_accessible(tache, current_user):
-            return jsonify({'ok': False, 'message': 'Accès refusé à cette tâche.'}), 403
-        if tache is not None and tache.dossier_id and not dossier_id:
-            dossier = tache.dossier
+    sous_categorie = None
+    if sans_dossier:
+        # Suivi « Pas spécifique » (formation, réunion…) : aucune tâche ni
+        # dossier requis, sous-catégorie personnelle facultative.
+        nom_sc = (data.get('sous_categorie') or '').strip()[:80]
+        if nom_sc:
+            sc = _assurer_sous_categorie(current_user.id, nom_sc)
+            sous_categorie = sc.nom if sc else None
+    else:
+        dossier_id = data.get('dossier_id')
+        if dossier_id:
+            try:
+                dossier = Dossier.query.get(int(dossier_id))
+            except (TypeError, ValueError):
+                dossier = None
+            if dossier is None:
+                return jsonify({'ok': False, 'message': 'Dossier introuvable.'}), 404
+            if not _peut_voir_dossier(dossier, current_user):
+                return jsonify({'ok': False, 'message': 'Accès refusé à ce dossier.'}), 403
 
-    if dossier is None:
-        return jsonify({'ok': False, 'message': 'Un dossier est obligatoire.'}), 400
+        tache_id = data.get('tache_id')
+        if tache_id:
+            try:
+                tache = Tache.query.get(int(tache_id))
+            except (TypeError, ValueError):
+                tache = None
+            if tache is not None and not _tache_accessible(tache, current_user):
+                return jsonify({'ok': False, 'message': 'Accès refusé à cette tâche.'}), 403
+            if tache is not None and tache.dossier_id and not dossier_id:
+                dossier = tache.dossier
 
-    # Création à la volée d'une tâche absente de la liste, rattachée au dossier
-    # et assignée au membre qui lance le chrono.
-    nouvelle_tache = (data.get('nouvelle_tache') or '').strip()[:200]
-    if tache is None and nouvelle_tache:
-        tache = Tache(
-            titre=nouvelle_tache,
-            dossier_id=dossier.id,
-            assigne_a=current_user.id,
-            cree_par=current_user.id,
-            priorite='moyenne',
-            statut='a_faire',
-            date_echeance=date.today(),
-        )
-        db.session.add(tache)
-        db.session.flush()
+        if dossier is None:
+            return jsonify({'ok': False, 'message': 'Un dossier est obligatoire.'}), 400
+
+        # Création à la volée d'une tâche absente de la liste, rattachée au dossier
+        # et assignée au membre qui lance le chrono.
+        nouvelle_tache = (data.get('nouvelle_tache') or '').strip()[:200]
+        if tache is None and nouvelle_tache:
+            tache = Tache(
+                titre=nouvelle_tache,
+                dossier_id=dossier.id,
+                assigne_a=current_user.id,
+                cree_par=current_user.id,
+                priorite='moyenne',
+                statut='a_faire',
+                date_echeance=date.today(),
+            )
+            db.session.add(tache)
+            db.session.flush()
 
     maintenant = _maintenant()
     session = SuiviTemps(
         user_id=current_user.id,
         tache_id=tache.id if tache else None,
         dossier_id=dossier.id if dossier else None,
+        sous_categorie=sous_categorie,
         libelle=libelle,
         debut=maintenant,
         derniere_activite=maintenant,
@@ -344,6 +411,46 @@ def api_suivi_temps_seuil():
     return jsonify({'ok': True, 'seuil_minutes': valeur, 'message': f'Seuil d\'inactivité : {valeur} min.'})
 
 
+@app.route('/api/suivi-temps/sous-categories', methods=['GET', 'POST'])
+@login_required
+def api_suivi_temps_sous_categories():
+    """Sous-catégories personnelles « Pas spécifique » de l'utilisateur connecté."""
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        nom = (data.get('nom') or '').strip()[:80]
+        if not nom:
+            return jsonify({'ok': False, 'message': 'Indiquez un nom de sous-catégorie.'}), 400
+        existante = SuiviSousCategorie.query.filter(
+            SuiviSousCategorie.user_id == current_user.id,
+            db.func.lower(SuiviSousCategorie.nom) == nom.lower(),
+        ).first()
+        if existante is None:
+            existante = SuiviSousCategorie(user_id=current_user.id, nom=nom)
+            db.session.add(existante)
+            db.session.commit()
+        return jsonify({
+            'ok': True,
+            'sous_categorie': {'id': existante.id, 'nom': existante.nom},
+            'sous_categories': _sous_categories_utilisateur(current_user.id),
+        })
+    return jsonify({'ok': True, 'sous_categories': _sous_categories_utilisateur(current_user.id)})
+
+
+@app.route('/api/suivi-temps/sous-categories/<int:sc_id>', methods=['DELETE'])
+@login_required
+def api_suivi_temps_sous_categorie_supprimer(sc_id):
+    sc = SuiviSousCategorie.query.get_or_404(sc_id)
+    if sc.user_id != current_user.id:
+        return jsonify({'ok': False, 'message': 'Suppression non autorisée.'}), 403
+    db.session.delete(sc)
+    db.session.commit()
+    return jsonify({
+        'ok': True,
+        'sous_categories': _sous_categories_utilisateur(current_user.id),
+        'message': 'Sous-catégorie supprimée.',
+    })
+
+
 @app.route('/api/suivi-temps/taches')
 @login_required
 def api_suivi_temps_taches():
@@ -417,11 +524,17 @@ def api_suivi_temps_entrees():
             requete = requete.filter(SuiviTemps.user_id == -1)
         else:
             requete = requete.filter(SuiviTemps.user_id.in_(ids))
-    if request.args.get('dossier'):
+    sans_dossier = request.args.get('sans_dossier') in ('1', 'true', 'oui')
+    sous_categorie = (request.args.get('sous_categorie') or '').strip()
+    if sans_dossier:
+        requete = requete.filter(SuiviTemps.dossier_id.is_(None))
+    elif request.args.get('dossier'):
         try:
             requete = requete.filter(SuiviTemps.dossier_id == int(request.args.get('dossier')))
         except (TypeError, ValueError):
             pass
+    if sous_categorie:
+        requete = requete.filter(db.func.lower(SuiviTemps.sous_categorie) == sous_categorie.lower())
 
     lignes = requete.order_by(SuiviTemps.debut.asc()).all()
     entrees = [_serialiser(s) for s in lignes]
@@ -435,11 +548,15 @@ def api_suivi_temps_entrees():
     )
     if ids is not None:
         requete_jour = requete_jour.filter(SuiviTemps.user_id.in_(ids)) if ids else requete_jour.filter(SuiviTemps.user_id == -1)
-    if request.args.get('dossier'):
+    if sans_dossier:
+        requete_jour = requete_jour.filter(SuiviTemps.dossier_id.is_(None))
+    elif request.args.get('dossier'):
         try:
             requete_jour = requete_jour.filter(SuiviTemps.dossier_id == int(request.args.get('dossier')))
         except (TypeError, ValueError):
             pass
+    if sous_categorie:
+        requete_jour = requete_jour.filter(db.func.lower(SuiviTemps.sous_categorie) == sous_categorie.lower())
     aujourd_secondes = sum((x.duree_secondes or 0) for x in requete_jour.all())
 
     return jsonify({

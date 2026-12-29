@@ -66,8 +66,15 @@
                 {% endif %}
                 <select class="form-select select-premium tm-filter-select" id="tmFiltreDossier" aria-label="Filtrer par dossier">
                     <option value="">Tous les dossiers</option>
+                    <option value="__none__">Pas spécifique</option>
                     {% for d in dossiers %}
                     <option value="{{ d.id }}">{{ d.numero }} — {{ d.intitule }}</option>
+                    {% endfor %}
+                </select>
+                <select class="form-select select-premium tm-filter-select" id="tmFiltreSousCategorie" aria-label="Filtrer par sous-catégorie">
+                    <option value="">Toutes les sous-catégories</option>
+                    {% for sc in sous_categories %}
+                    <option value="{{ sc }}">{{ sc }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -158,6 +165,7 @@
     var cal = document.getElementById('tmCalendar');
     var filtreMembre = document.getElementById('tmFiltreMembre');
     var filtreDossier = document.getElementById('tmFiltreDossier');
+    var filtreSousCategorie = document.getElementById('tmFiltreSousCategorie');
     var dayModalEl = document.getElementById('tmDayModal');
     var dayModal = null;
     var dernierJour = null;
@@ -214,7 +222,12 @@
         var r = range();
         var params = ['debut=' + iso(r.start), 'fin=' + iso(r.end)];
         if (filtreMembre && filtreMembre.value) { params.push('membre=' + encodeURIComponent(filtreMembre.value)); }
-        if (filtreDossier && filtreDossier.value) { params.push('dossier=' + encodeURIComponent(filtreDossier.value)); }
+        if (filtreDossier && filtreDossier.value === '__none__') {
+            params.push('sans_dossier=1');
+        } else if (filtreDossier && filtreDossier.value) {
+            params.push('dossier=' + encodeURIComponent(filtreDossier.value));
+        }
+        if (filtreSousCategorie && filtreSousCategorie.value) { params.push('sous_categorie=' + encodeURIComponent(filtreSousCategorie.value)); }
         return fetch('/api/suivi-temps/entrees?' + params.join('&'), { credentials: 'same-origin' })
             .then(function (x) { return x.json(); })
             .then(function (data) {
@@ -294,7 +307,11 @@
                 html += '<button type="button" class="tm-event' + eventClass(e) + '" data-jour="' + iso(dd) + '">';
                 html += '<div class="tm-event-title">' + esc(e.libelle) + '</div>';
                 html += '<div class="tm-event-meta"><span>' + hhmm(dd) + '</span><span class="tm-event-dur">' + fmtDur(e.duree_secondes) + '</span></div>';
-                if (e.dossier_numero) { html += '<div class="tm-event-meta"><span>' + esc(e.dossier_numero) + '</span></div>'; }
+                if (e.dossier_numero) {
+                    html += '<div class="tm-event-meta"><span>' + esc(e.dossier_numero) + '</span></div>';
+                } else {
+                    html += '<div class="tm-event-meta"><span>Pas spécifique' + (e.sous_categorie ? ' · ' + esc(e.sous_categorie) : '') + '</span></div>';
+                }
                 html += '</button>';
             });
             html += '</div></div>';
@@ -331,9 +348,14 @@
             var fin = e.fin ? new Date(e.fin) : null;
             var plage = hhmm(dd) + (fin ? ' – ' + hhmm(fin) : '');
             var tacheTxt = e.tache_titre && e.tache_titre !== e.libelle ? '<div class="tm-sublabel"><i class="bi bi-check2-square me-1"></i>' + esc(e.tache_titre) + '</div>' : '';
-            var dossierTxt = e.dossier_numero ? '<div class="tm-libelle" style="font-weight:400;">' + esc(e.dossier_numero) + '</div>' + (e.dossier_intitule ? '<div class="tm-sublabel">' + esc(e.dossier_intitule) + '</div>' : '') : '<span class="text-tertiary">—</span>';
-            var mobileSub = (e.dossier_numero ? esc(e.dossier_numero) + (e.dossier_intitule ? ' — ' + esc(e.dossier_intitule) : '') : '')
-                + (avecFiltreMembre && e.membre ? (e.dossier_numero ? ' · ' : '') + esc(e.membre) : '');
+            var dossierTxt = e.dossier_numero
+                ? '<div class="tm-libelle" style="font-weight:400;">' + esc(e.dossier_numero) + '</div>' + (e.dossier_intitule ? '<div class="tm-sublabel">' + esc(e.dossier_intitule) + '</div>' : '')
+                : '<div class="tm-libelle" style="font-weight:400;">Pas spécifique</div>' + (e.sous_categorie ? '<div class="tm-sublabel">' + esc(e.sous_categorie) + '</div>' : '');
+            var dossierMobile = e.dossier_numero
+                ? esc(e.dossier_numero) + (e.dossier_intitule ? ' — ' + esc(e.dossier_intitule) : '')
+                : 'Pas spécifique' + (e.sous_categorie ? ' · ' + esc(e.sous_categorie) : '');
+            var mobileSub = dossierMobile
+                + (avecFiltreMembre && e.membre ? (dossierMobile ? ' · ' : '') + esc(e.membre) : '');
             html += '<tr>';
             html += '<td><div class="tm-mono">' + dd.toLocaleDateString('fr-FR') + '</div><div class="tm-sublabel tm-mono">' + plage + '</div></td>';
             html += '<td><div class="tm-libelle">' + esc(e.libelle) + '</div>' + tacheTxt + (mobileSub ? '<div class="tm-sublabel tm-mobile-only">' + mobileSub + '</div>' : '') + '</td>';
@@ -351,8 +373,15 @@
     function renderRepart() {
         var carte = {};
         entrees.forEach(function (e) {
-            var cle = e.dossier_id ? String(e.dossier_id) : 'none';
-            if (!carte[cle]) { carte[cle] = { label: e.dossier_numero ? (e.dossier_numero + (e.dossier_intitule ? ' — ' + e.dossier_intitule : '')) : 'Sans dossier', sec: 0 }; }
+            var cle = e.dossier_id ? String(e.dossier_id) : ('sc:' + (e.sous_categorie || ''));
+            if (!carte[cle]) {
+                carte[cle] = {
+                    label: e.dossier_numero
+                        ? (e.dossier_numero + (e.dossier_intitule ? ' — ' + e.dossier_intitule : ''))
+                        : ('Pas spécifique' + (e.sous_categorie ? ' — ' + e.sous_categorie : '')),
+                    sec: 0
+                };
+            }
             carte[cle].sec += (e.duree_secondes || 0);
         });
         var lignes = Object.keys(carte).map(function (k) { return carte[k]; })
@@ -391,7 +420,11 @@
                 var fin = e.fin ? new Date(e.fin) : null;
                 var plage = hhmm(dd) + (fin ? ' – ' + hhmm(fin) : '');
                 var sous = [];
-                if (e.dossier_numero) { sous.push(e.dossier_numero + (e.dossier_intitule ? ' — ' + e.dossier_intitule : '')); }
+                if (e.dossier_numero) {
+                    sous.push(e.dossier_numero + (e.dossier_intitule ? ' — ' + e.dossier_intitule : ''));
+                } else {
+                    sous.push('Pas spécifique' + (e.sous_categorie ? ' — ' + e.sous_categorie : ''));
+                }
                 if (e.tache_titre) { sous.push(e.tache_titre); }
                 if (e.membre && filtreMembre) { sous.push(e.membre); }
                 html += '<div class="tm-day-item' + eventClass(e) + '">';
@@ -488,6 +521,7 @@
     });
     if (filtreMembre) { filtreMembre.addEventListener('change', fetchData); }
     if (filtreDossier) { filtreDossier.addEventListener('change', fetchData); }
+    if (filtreSousCategorie) { filtreSousCategorie.addEventListener('change', fetchData); }
     var startBtn = document.getElementById('tmStartBtn');
     if (startBtn) {
         startBtn.addEventListener('click', function () {

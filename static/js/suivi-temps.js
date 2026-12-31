@@ -1,7 +1,8 @@
 /* JMH Orbit — suivi de temps : chrono flottant (Alt+T) + fenêtre de saisie.
    Présent sur toutes les pages authentifiées via includes/suivi_temps_widget.html.
    Le temps actif est cumulé côté serveur par heartbeat ; le client détecte
-   l'inactivité souris/clavier et met le chrono en pause automatiquement. */
+   l'inactivité (IdleDetector / application bureau, ou événements de la page
+   quand la surveillance PC n'est pas disponible) et met le chrono en pause. */
 (function () {
     'use strict';
 
@@ -32,6 +33,10 @@
     var pauseBtn = document.getElementById('tmPauseBtn');
     var stopBtn = document.getElementById('tmStopBtn');
     var panelClose = document.getElementById('tmPanelClose');
+    var watchRow = document.getElementById('tmPanelWatch');
+    var watchIcon = document.getElementById('tmPanelWatchIcon');
+    var watchText = document.getElementById('tmPanelWatchText');
+    var watchBtn = document.getElementById('tmWatchBtn');
 
     var modalEl = document.getElementById('stStartModal');
     var form = document.getElementById('stStartForm');
@@ -67,6 +72,13 @@
     var resumeTimer = null;
     var modalInstance = null;
     var autoTacheTitre = '';
+    var watchMode = 'none'; // 'none' | 'idle-api' | 'desktop'
+    var idleDetector = null;
+    var idleDetectorAbort = null;
+    var idleDetectorSeuil = 0;
+    var osIdleState = null;
+    var idleApiPermission = 'unknown';
+    var desktopPollTimer = null;
 
     function modal() {
         if (!modalInstance && window.bootstrap && bootstrap.Modal) {
@@ -127,6 +139,217 @@
     }
 
     /* ---------------------------------------------------------------------
+       Surveillance de l'activité du PC (hors de la page)
+       - Application bureau (Electron) : window.orbitDesktop.getIdleSeconds()
+       - Chrome / Edge : IdleDetector (permission « idle-detection »)
+       - Sinon : repli sur les événements de la page, uniquement quand la
+         fenêtre est active, pour ne plus mettre en pause en arrière-plan.
+       --------------------------------------------------------------------- */
+    function surveillanceOsActive() {
+        return watchMode === 'idle-api' || watchMode === 'desktop';
+    }
+
+    function idleDetectorSupport() {
+        return !!(window.IdleDetector && typeof window.IdleDetector === 'function' && window.isSecureContext);
+    }
+
+    function pageEstActive() {
+        if (document.visibilityState !== 'visible') { return false; }
+        if (typeof document.hasFocus === 'function') { return document.hasFocus(); }
+        return true;
+    }
+
+    function verifierPermissionIdle() {
+        if (!navigator.permissions || typeof navigator.permissions.query !== 'function') {
+            return Promise.resolve('unknown');
+        }
+        try {
+            return navigator.permissions.query({ name: 'idle-detection' })
+                .then(function (statut) { return statut.state; })
+                .catch(function () { return 'unknown'; });
+        } catch (e) {
+            return Promise.resolve('unknown');
+        }
+    }
+
+    function majWatchUI() {
+        if (!watchRow) { return; }
+        if (!active) {
+            watchRow.hidden = true;
+            return;
+        }
+        watchRow.hidden = false;
+        var osActif = surveillanceOsActive();
+        watchRow.classList.toggle('is-active', osActif);
+        watchRow.classList.toggle('is-idle', osActif && osIdleState === true);
+        if (watchIcon) { watchIcon.className = 'bi bi-pc-display'; }
+        if (watchMode === 'desktop') {
+            watchText.textContent = 'Surveillance activité PC active (application bureau)';
+            watchBtn.hidden = true;
+        } else if (watchMode === 'idle-api') {
+            watchText.textContent = osIdleState === true
+                ? 'Surveillance PC active · inactivité détectée'
+                : 'Surveillance activité PC active';
+            watchBtn.hidden = true;
+        } else if (idleDetectorSupport()) {
+            watchText.textContent = idleApiPermission === 'denied'
+                ? 'Surveillance PC refusée (autorisez-la dans le navigateur)'
+                : 'Surveillance PC inactive : le chrono peut s\'arrêter hors application';
+            watchBtn.hidden = false;
+            watchBtn.textContent = idleApiPermission === 'denied' ? 'Réessayer' : 'Activer';
+        } else {
+            watchText.textContent = 'Surveillance PC indisponible (Chrome ou Edge requis)';
+            watchBtn.hidden = true;
+        }
+    }
+
+    function majEtatOsIdle(estInactif) {
+        estInactif = !!estInactif;
+        var avant = osIdleState;
+        if (avant === estInactif) { return; }
+        osIdleState = estInactif;
+        if (!estInactif) {
+            lastActivityAt = Date.now();
+            if (avant === true && active && active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') {
+                signalReprise();
+            }
+        } else if (active && active.statut === 'en_cours') {
+            signalInactivite();
+        }
+        majWatchUI();
+    }
+
+    function demarrerSurveillanceDesktop() {
+        if (desktopPollTimer) { return; }
+        var verifier = function () {
+            if (!window.orbitDesktop || typeof window.orbitDesktop.getIdleSeconds !== 'function') { return; }
+            try {
+                var res = window.orbitDesktop.getIdleSeconds();
+                if (res && typeof res.then === 'function') {
+                    res.then(function (sec) { majEtatOsIdle(Number(sec) >= seuilMinutes * 60); }).catch(function () {});
+                } else if (typeof res === 'number') {
+                    majEtatOsIdle(res >= seuilMinutes * 60);
+                }
+            } catch (e) {}
+        };
+        verifier();
+        desktopPollTimer = setInterval(verifier, 2000);
+    }
+
+    function demarrerIdleDetector() {
+        if (idleDetector) { return Promise.resolve(true); }
+        if (!idleDetectorSupport()) { return Promise.resolve(false); }
+        var seuilMs = Math.max(60000, Math.round(seuilMinutes * 60000));
+        try {
+            var det = new window.IdleDetector();
+            idleDetector = det;
+            idleDetectorSeuil = seuilMs;
+            idleDetectorAbort = new AbortController();
+            det.addEventListener('change', function () {
+                if (idleDetector !== det) { return; }
+                majEtatOsIdle(det.userState === 'idle' || det.screenState === 'locked');
+            });
+            return det.start({ threshold: seuilMs, signal: idleDetectorAbort.signal })
+                .then(function () {
+                    watchMode = 'idle-api';
+                    majEtatOsIdle(det.userState === 'idle' || det.screenState === 'locked');
+                    majWatchUI();
+                    return true;
+                })
+                .catch(function () {
+                    if (idleDetector === det) {
+                        idleDetector = null;
+                        idleDetectorAbort = null;
+                        watchMode = 'none';
+                    }
+                    majWatchUI();
+                    return false;
+                });
+        } catch (e) {
+            idleDetector = null;
+            idleDetectorAbort = null;
+            watchMode = 'none';
+            majWatchUI();
+            return Promise.resolve(false);
+        }
+    }
+
+    function redemarrerIdleDetectorSiBesoin() {
+        if (watchMode !== 'idle-api' || !idleDetector) { return; }
+        var seuilMs = Math.max(60000, Math.round(seuilMinutes * 60000));
+        if (seuilMs === idleDetectorSeuil) { return; }
+        if (idleDetectorAbort) {
+            try { idleDetectorAbort.abort(); } catch (e) {}
+        }
+        idleDetector = null;
+        idleDetectorAbort = null;
+        idleDetectorSeuil = 0;
+        watchMode = 'none';
+        demarrerIdleDetector();
+    }
+
+    function activerSurveillancePc(silencieux) {
+        if (surveillanceOsActive()) { return Promise.resolve(true); }
+        if (watchMode === 'desktop') { return Promise.resolve(true); }
+        if (!idleDetectorSupport()) {
+            if (!silencieux) {
+                toast('Surveillance PC indisponible sur ce navigateur (Chrome ou Edge requis).', 'warning');
+            }
+            return Promise.resolve(false);
+        }
+        if (typeof window.IdleDetector.requestPermission !== 'function') {
+            if (!silencieux) {
+                toast('Surveillance PC indisponible sur cette version du navigateur.', 'warning');
+            }
+            return Promise.resolve(false);
+        }
+        try { localStorage.setItem('tm_idle_prompted', '1'); } catch (e) {}
+        return window.IdleDetector.requestPermission()
+            .then(function (etat) {
+                idleApiPermission = etat;
+                if (etat === 'granted') {
+                    return demarrerIdleDetector();
+                }
+                watchMode = 'none';
+                majWatchUI();
+                if (!silencieux) {
+                    toast('Autorisation refusée : la surveillance du PC reste inactive.', 'warning');
+                }
+                return false;
+            })
+            .catch(function () {
+                watchMode = 'none';
+                majWatchUI();
+                if (!silencieux) {
+                    toast('Autorisation indisponible. Cliquez à nouveau sur « Activer ».', 'warning');
+                }
+                return false;
+            });
+    }
+
+    function initialiserSurveillance() {
+        if (window.orbitDesktop && typeof window.orbitDesktop.getIdleSeconds === 'function') {
+            watchMode = 'desktop';
+            demarrerSurveillanceDesktop();
+            majWatchUI();
+            return;
+        }
+        if (!idleDetectorSupport()) {
+            watchMode = 'none';
+            majWatchUI();
+            return;
+        }
+        verifierPermissionIdle().then(function (etat) {
+            idleApiPermission = etat;
+            if (etat === 'granted' || etat === 'unknown') {
+                demarrerIdleDetector();
+            } else {
+                majWatchUI();
+            }
+        });
+    }
+
+    /* ---------------------------------------------------------------------
        Rendu du chrono
        --------------------------------------------------------------------- */
     function render() {
@@ -142,6 +365,7 @@
             fabTime.textContent = '00:00:00';
             fab.title = 'Saisie du temps (Alt+T)';
             document.title = baseTitle;
+            majWatchUI();
             return;
         }
         fab.title = 'Chrono en cours (Alt+T) · Pause / Reprise (Alt+P)';
@@ -166,17 +390,20 @@
         }
 
         if (running) {
-            panelMeta.textContent = 'Pause auto après ' + seuilMinutes + ' min sans activité · Alt+P pour mettre en pause';
+            panelMeta.textContent = surveillanceOsActive()
+                ? 'Pause auto après ' + seuilMinutes + ' min sans activité PC · Alt+P pour mettre en pause'
+                : 'Pause auto après ' + seuilMinutes + ' min sans activité (fenêtre active) · Alt+P pour mettre en pause';
             pauseBtn.innerHTML = '<i class="bi bi-pause-fill"></i><span>Pause</span>';
             pauseBtn.title = 'Mettre en pause (Alt+P)';
         } else {
             panelMeta.textContent = active.dernier_motif_pause === 'inactivite'
-                ? 'Reprise automatique au premier mouvement de souris · Alt+P pour reprendre'
+                ? 'Reprise automatique au premier mouvement sur le PC · Alt+P pour reprendre'
                 : 'Chrono en pause · Alt+P pour reprendre';
             pauseBtn.innerHTML = '<i class="bi bi-play-fill"></i><span>Reprendre</span>';
             pauseBtn.title = 'Reprendre (Alt+P)';
         }
 
+        majWatchUI();
         document.title = '\u23F1 ' + hms + ' · ' + (active.libelle || 'Suivi') + ' — ' + baseTitle;
     }
 
@@ -214,8 +441,12 @@
         var inactif;
         if (active.statut === 'en_pause') {
             inactif = true;
+        } else if (forceInactif === true) {
+            inactif = true;
+        } else if (surveillanceOsActive()) {
+            inactif = osIdleState === true;
         } else {
-            inactif = forceInactif === true || (Date.now() - lastActivityAt >= seuilMinutes * 60000);
+            inactif = pageEstActive() && (Date.now() - lastActivityAt >= seuilMinutes * 60000);
         }
         return postJSON(cfg.heartbeatUrl, { inactif: inactif })
             .then(function (res) {
@@ -603,6 +834,11 @@
         }
         if (!ok) { return; }
 
+        var dejaDemande = false;
+        try { dejaDemande = localStorage.getItem('tm_idle_prompted') === '1'; } catch (err) {}
+        if (!dejaDemande && !surveillanceOsActive()) {
+            activerSurveillancePc(true);
+        }
         submitBtn.disabled = true;
         var tacheId = !sansDossier && choixTache && choixTache !== '__new__' ? choixTache : null;
         var payload;
@@ -619,6 +855,7 @@
                     syncBase(res.active);
                     lastActivityAt = Date.now();
                     idleSignalSent = false;
+                    if (osIdleState === true) { majEtatOsIdle(false); }
                     var m = modal();
                     if (m) { m.hide(); }
                     render();
@@ -659,6 +896,10 @@
     function onActivity() {
         var now = Date.now();
         lastActivityAt = now;
+        if (surveillanceOsActive()) {
+            if (osIdleState === true) { majEtatOsIdle(false); }
+            return;
+        }
         if (now - activityThrottle < 400) { return; }
         activityThrottle = now;
         if (active && active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') {
@@ -715,6 +956,13 @@
     panelClose.addEventListener('click', function () { showPanel(false); });
     pauseBtn.addEventListener('click', basculerPause);
     stopBtn.addEventListener('click', arreter);
+    if (watchBtn) {
+        watchBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            activerSurveillancePc(false);
+        });
+    }
 
     if (form) { form.addEventListener('submit', submitStart); }
     if (dossierFiltre) {
@@ -771,19 +1019,48 @@
 
     setInterval(function () {
         if (!active) { return; }
+        redemarrerIdleDetectorSiBesoin();
+        if (surveillanceOsActive()) {
+            if (active.statut === 'en_cours' && osIdleState === true && !busy && !idleSignalSent) {
+                signalInactivite();
+            } else if (active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite' && osIdleState === false && !busy) {
+                signalReprise();
+            }
+            return;
+        }
         if (active.statut === 'en_cours' && !busy && !idleSignalSent &&
-            (Date.now() - lastActivityAt) >= seuilMinutes * 60000) {
+            pageEstActive() && (Date.now() - lastActivityAt) >= seuilMinutes * 60000) {
             signalInactivite();
         }
     }, 1000);
 
     document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && active) {
+        if (document.hidden || !active) { return; }
+        if (surveillanceOsActive()) {
+            if (osIdleState !== false) { return; }
             lastActivityAt = Date.now();
+            if (active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') { signalReprise(); }
             heartbeat();
+            return;
         }
+        lastActivityAt = Date.now();
+        if (active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') { signalReprise(); }
+        heartbeat();
+    });
+
+    window.addEventListener('focus', function () {
+        if (!active) { return; }
+        if (surveillanceOsActive()) {
+            if (osIdleState !== false) { return; }
+            lastActivityAt = Date.now();
+            if (active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') { signalReprise(); }
+            return;
+        }
+        lastActivityAt = Date.now();
+        if (active.statut === 'en_pause' && active.dernier_motif_pause === 'inactivite') { signalReprise(); }
     });
 
     if (seuilLabel) { seuilLabel.textContent = String(seuilMinutes); }
+    initialiserSurveillance();
     chargerActif();
 })();

@@ -25,6 +25,11 @@
         <div class="tm-panel-sub" id="tmPanelDossier"></div>
         <div class="tm-panel-timer" id="tmPanelTimer">00:00:00</div>
         <div class="tm-panel-meta" id="tmPanelMeta"></div>
+        <div class="tm-panel-watch" id="tmPanelWatch" hidden>
+            <i class="bi bi-pc-display" id="tmPanelWatchIcon" aria-hidden="true"></i>
+            <span class="tm-panel-watch-text" id="tmPanelWatchText">Surveillance PC inactive</span>
+            <button type="button" class="tm-watch-btn" id="tmWatchBtn" hidden>Activer</button>
+        </div>
         <div class="tm-panel-actions">
             <button type="button" class="btn-premium btn-premium-secondary btn-sm" id="tmPauseBtn" title="Pause / Reprendre (Alt+P)">
                 <i class="bi bi-pause-fill"></i><span>Pause</span>
@@ -88,8 +93,8 @@
                             <div class="form-text text-tertiary small mt-1">Tâche introuvable ? Choisissez « Nouvelle tâche… » pour la créer. Le chrono s'arrête automatiquement si cette tâche est terminée.</div>
                         </div>
                         <div class="tm-modal-note">
-                            <i class="bi bi-mouse"></i>
-                            <span>Mise en pause automatique après <strong id="stSeuilLabel">{{ current_user.seuil_inactivite_min or 5 }}</strong> min sans activité souris. Le chrono reprend au premier mouvement.</span>
+                            <i class="bi bi-pc-display"></i>
+                            <span>Mise en pause automatique après <strong id="stSeuilLabel">{{ current_user.seuil_inactivite_min or 5 }}</strong> min d'inactivité sur le PC (souris/clavier, même hors de l'application). Le chrono reprend au premier mouvement.</span>
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-4">
                             <button type="button" class="btn-premium btn-premium-secondary" data-bs-dismiss="modal">Annuler</button>

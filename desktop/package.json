@@ -1,0 +1,53 @@
+{
+  "name": "jmh-orbit-desktop",
+  "productName": "JMH Orbit",
+  "version": "1.0.0",
+  "description": "Application bureau JMH Orbit — chrono en arrière-plan et icône de barre système",
+  "author": "Cabinet JMH",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.cabinetjmh.orbit",
+    "productName": "JMH Orbit",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "JMH Orbit",
+      "runAfterFinish": true,
+      "artifactName": "JMH-Orbit-${version}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "JMH-Orbit-${version}-portable.${ext}"
+    }
+  }
+}

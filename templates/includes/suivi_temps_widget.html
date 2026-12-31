@@ -19,7 +19,10 @@
     <div class="tm-panel" id="tmPanel" role="dialog" aria-label="Chrono en cours" hidden>
         <div class="tm-panel-head">
             <span class="tm-panel-status" id="tmPanelStatus"><span class="tm-dot"></span><span id="tmPanelStatusText">En cours</span></span>
-            <button type="button" class="tm-icon-btn" id="tmPanelClose" aria-label="Réduire le chrono" title="Réduire"><i class="bi bi-dash-lg"></i></button>
+            <div class="tm-panel-head-actions">
+                <button type="button" class="tm-icon-btn orbit-pin-btn" data-orbit-pin-widget="chrono" onclick="openOrbitWidget('chrono')" title="Ancrer le chrono sur le bureau" aria-label="Ancrer le chrono sur le bureau" hidden><i class="bi bi-pin-angle"></i></button>
+                <button type="button" class="tm-icon-btn" id="tmPanelClose" aria-label="Réduire le chrono" title="Réduire"><i class="bi bi-dash-lg"></i></button>
+            </div>
         </div>
         <div class="tm-panel-libelle" id="tmPanelLibelle">—</div>
         <div class="tm-panel-sub" id="tmPanelDossier"></div>

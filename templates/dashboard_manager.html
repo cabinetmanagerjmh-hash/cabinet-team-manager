@@ -237,9 +237,14 @@
         <div class="card-premium">
             <div class="card-header-premium d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="bi bi-calendar-day me-2"></i>Tâches du jour</h5>
-                <a href="{{ url_for('taches_aujourdhui') }}" class="btn-premium btn-premium-outline btn-premium-secondary btn-sm">
-                    Voir tout <i class="bi bi-arrow-right ms-1"></i>
-                </a>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn-premium btn-premium-outline btn-premium-secondary btn-sm orbit-pin-btn" data-orbit-pin-widget="taches" onclick="openOrbitWidget('taches')" title="Ouvrir les tâches du jour dans une fenêtre ancrée" hidden>
+                        <i class="bi bi-pin-angle me-1"></i>Ancrer
+                    </button>
+                    <a href="{{ url_for('taches_aujourdhui') }}" class="btn-premium btn-premium-outline btn-premium-secondary btn-sm">
+                        Voir tout <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                </div>
             </div>
             <div class="card-body-premium" style="max-height:340px;overflow-y:auto;">
                 {% if taches_jour %}

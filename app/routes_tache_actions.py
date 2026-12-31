@@ -12,16 +12,22 @@ from .route_common import _tache_accessible, fmt_paris
 def changer_statut_tache(tache_id):
     """Changer librement le statut d'une tâche."""
     tache = Tache.query.get_or_404(tache_id)
-    
-    # Isolation par \u00e9quipe : p\u00e9rim\u00e8tre requis
+    is_api = bool(request.is_json)
+    payload = (request.get_json(silent=True) or {}) if is_api else request.form
+
+    def _echec(message, categorie='warning', code=400):
+        if is_api:
+            return jsonify({'ok': False, 'message': message}), code
+        flash(message, categorie)
+        return redirect(url_for('taches'))
+
+    # Isolation par équipe : périmètre requis
     if not _tache_accessible(tache, current_user):
-        flash('Acc\u00e8s refus\u00e9 : cette t\u00e2che ne fait pas partie de votre p\u00e9rim\u00e8tre.', 'danger')
-        return redirect(url_for('taches'))
-    
-    nouveau_statut = request.form.get('statut', '').strip()
+        return _echec('Accès refusé : cette tâche ne fait pas partie de votre périmètre.', 'danger', 403)
+
+    nouveau_statut = (payload.get('statut') or '').strip()
     if nouveau_statut not in ('a_faire', 'en_cours', 'terminee'):
-        flash('Statut invalide.', 'warning')
-        return redirect(url_for('taches'))
+        return _echec('Statut invalide.', 'warning', 400)
     
     tache.statut = nouveau_statut
     tache.statut_source = 'manuel'
@@ -88,6 +94,13 @@ def changer_statut_tache(tache_id):
             except Exception as e:
                 app.logger.warning(f"Email statut change error: {e}")
     
+    if is_api:
+        return jsonify({
+            'ok': True,
+            'statut': nouveau_statut,
+            'message': f'Statut changé à "{nouveau_statut.replace("_", " ")}".',
+            'tache': {'id': tache.id, 'titre': tache.titre, 'statut': tache.statut},
+        })
     flash(f'Statut changé à "{nouveau_statut.replace("_", " ")}".', 'success')
     return redirect(url_for('taches'))
 

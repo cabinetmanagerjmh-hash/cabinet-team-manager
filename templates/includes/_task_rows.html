@@ -11,7 +11,7 @@
 {% endmacro %}
 
 {% macro task_row(t, show_date=false, href='#') %}
-<a class="task-row" href="{{ href }}">
+<a class="task-row" href="{{ href }}" data-tache-id="{{ t.id }}">
     {{ statut_dot(t) }}
     <span class="flex-grow-1 min-w-0">
         <span class="task-row-title d-block">{{ t.titre }}</span>

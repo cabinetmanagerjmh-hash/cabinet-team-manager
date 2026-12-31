@@ -198,6 +198,7 @@ from app import routes_onboarding  # noqa: F401  (suivi nouveaux dossiers / doss
 from app import routes_annuaire  # noqa: F401  (contacts hors cabinet : clients, notaires…)
 from app import routes_agenda  # noqa: F401  (agenda personnel par compte : tâches + rappels)
 from app import routes_suivi_temps  # noqa: F401  (suivi de temps : chrono + page Suivi de temps)
+from app import routes_widgets  # noqa: F401  (fenêtres ancrables : chrono + tâches du jour)
 from app import routes_cron  # noqa: F401  (ping externe GitHub Actions : session Pennylane + synchros)
 from app.models import User, AppSetting, SuggestionTache, Equipe, Notification  # noqa: F401
 

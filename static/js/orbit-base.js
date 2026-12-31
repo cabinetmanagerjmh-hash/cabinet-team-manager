@@ -263,9 +263,208 @@ document.addEventListener('click', function(e) {
 });
 // Sound notification on new notification
 var lastNotifCount = parseInt(localStorage.getItem('notifCount') || '0');
-// Request notification permission
-if ('Notification' in window && Notification.permission === 'default') {
-    Notification.requestPermission();
+
+// Notifications système : le pont Electron (notification native) reste actif
+// même fenêtre réduite ou masquée dans la barre système. En navigateur,
+// l'autorisation est demandée uniquement sur action explicite de l'utilisateur.
+function notifBridge() {
+    try {
+        if (window.orbitDesktop && typeof window.orbitDesktop.notify === 'function') { return window.orbitDesktop; }
+    } catch (e) {}
+    return null;
+}
+function notifPermissionEtat() {
+    if (notifBridge()) { return 'granted'; }
+    if ('Notification' in window) { return Notification.permission; }
+    return 'unsupported';
+}
+function notifPcActivee() {
+    if (notifBridge()) { return true; }
+    return ('Notification' in window) && Notification.permission === 'granted';
+}
+function envoyerNotification(message, opts) {
+    opts = opts || {};
+    var body = String(message || '').trim() || 'Nouvelle notification';
+    var bridge = notifBridge();
+    if (bridge) {
+        try {
+            var res = bridge.notify({
+                title: 'JMH Orbit',
+                body: body,
+                url: opts.url || '/notifications',
+                tag: opts.tag || 'cabinet-jmh-notif'
+            });
+            if (res && typeof res.catch === 'function') { res.catch(function() {}); }
+            return true;
+        } catch (e) {}
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+            var n = new Notification('JMH Orbit', {
+                body: body,
+                icon: document.body.getAttribute('data-logo-orbit') || '/static/img/logo-jmh-orbit.png',
+                tag: opts.tag || 'cabinet-jmh-notif',
+                silent: true
+            });
+            n.onclick = function() {
+                try { window.focus(); } catch (e) {}
+                try { n.close(); } catch (e) {}
+                if (typeof opts.onclick === 'function') { opts.onclick(); }
+                else if (location.pathname !== '/notifications') { location.href = '/notifications'; }
+            };
+            setTimeout(function() { try { n.close(); } catch (e) {} }, 9000);
+            return true;
+        } catch (e) {}
+    }
+    return false;
+}
+function showNotifToast(message, opts) {
+    opts = opts || {};
+    var container = document.getElementById('toastContainer');
+    if (!container) { return; }
+    var body = String(message || '').trim() || 'Nouvelle notification';
+    var logo = document.body.getAttribute('data-logo-orbit') || '/static/img/logo-jmh-orbit.png';
+    var el = document.createElement('div');
+    el.className = 'toast orbit-notif-toast';
+    el.setAttribute('role', 'alert');
+    el.setAttribute('aria-live', 'assertive');
+    el.setAttribute('aria-atomic', 'true');
+
+    var mark = document.createElement('span');
+    mark.className = 'orbit-notif-toast-mark';
+    var img = document.createElement('img');
+    img.src = logo;
+    img.alt = '';
+    img.width = 40;
+    img.height = 40;
+    mark.appendChild(img);
+
+    var content = document.createElement('div');
+    content.className = 'orbit-notif-toast-body';
+    var kicker = document.createElement('div');
+    kicker.className = 'orbit-notif-toast-kicker';
+    kicker.innerHTML = '<i class="bi bi-bell-fill"></i>Notification';
+    var title = document.createElement('div');
+    title.className = 'orbit-notif-toast-title';
+    title.textContent = body;
+    var meta = document.createElement('div');
+    meta.className = 'orbit-notif-toast-meta';
+    var link = document.createElement('a');
+    link.className = 'orbit-notif-toast-link';
+    link.href = opts.url || '/notifications';
+    link.innerHTML = '<i class="bi bi-arrow-right-short"></i>Voir les notifications';
+    meta.appendChild(link);
+
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'orbit-notif-toast-close';
+    closeBtn.setAttribute('aria-label', 'Fermer la notification');
+    closeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+
+    content.appendChild(kicker);
+    content.appendChild(title);
+    content.appendChild(meta);
+    el.appendChild(mark);
+    el.appendChild(content);
+    el.appendChild(closeBtn);
+    container.appendChild(el);
+
+    var toasts = container.querySelectorAll('.orbit-notif-toast');
+    for (var i = 0; i < toasts.length - 3; i++) { toasts[i].remove(); }
+
+    function hideToast() {
+        if (el.parentNode) { el.parentNode.removeChild(el); }
+    }
+    closeBtn.addEventListener('click', hideToast);
+    link.addEventListener('click', hideToast);
+
+    if (window.bootstrap && window.bootstrap.Toast) {
+        el.addEventListener('hidden.bs.toast', hideToast);
+        new window.bootstrap.Toast(el, { autohide: true, delay: opts.delay || 9000 }).show();
+    } else {
+        el.classList.add('show');
+        setTimeout(hideToast, opts.delay || 9000);
+    }
+}
+function majNotifUI() {
+    var etat = notifPermissionEtat();
+    var bridge = notifBridge();
+    var menuLink = document.getElementById('notifPermissionLink');
+    var menuLabel = document.getElementById('notifPermissionLabel');
+    var menuIcon = menuLink ? menuLink.querySelector('i') : null;
+    var btn = document.getElementById('notifsPcBtn');
+    var btnLabel = document.getElementById('notifsPcBtnLabel');
+    var btnIcon = btn ? btn.querySelector('i') : null;
+    var status = document.getElementById('notifsPcStatus');
+    var card = document.getElementById('notifsPcCard');
+
+    var label = 'Autoriser les notifications';
+    var icone = 'bi-bell';
+    var statut = 'Cliquez pour autoriser les alertes système, même fenêtre réduite.';
+    if (etat === 'unsupported') {
+        label = 'Notifications non prises en charge';
+        icone = 'bi-bell-slash';
+        statut = 'Ce navigateur ne gère pas les notifications système.';
+    } else if (bridge) {
+        label = 'Tester les notifications';
+        icone = 'bi-bell-fill';
+        statut = 'Activées sur cet ordinateur, même lorsque JMH Orbit est réduite ou masquée.';
+    } else if (etat === 'granted') {
+        label = 'Envoyer une notification de test';
+        icone = 'bi-bell-fill';
+        statut = 'Autorisées pour ce navigateur.';
+    } else if (etat === 'denied') {
+        label = 'Notifications bloquées';
+        icone = 'bi-bell-slash';
+        statut = 'Autorisez les notifications dans les réglages du site du navigateur.';
+    }
+    if (menuLabel) { menuLabel.textContent = label; }
+    if (menuIcon) { menuIcon.className = 'bi ' + icone + ' me-2 text-tertiary'; }
+    if (btnLabel) { btnLabel.textContent = label; }
+    if (btnIcon) { btnIcon.className = 'bi ' + icone + ' me-1'; }
+    if (status) { status.textContent = statut; }
+    if (btn) { btn.disabled = etat === 'unsupported'; }
+    if (card) { card.setAttribute('data-notif-etat', etat); }
+}
+function gererNotifications() {
+    var bridge = notifBridge();
+    if (bridge) {
+        var okDesktop = envoyerNotification('Les notifications JMH Orbit sont activées sur cet ordinateur.', { tag: 'cabinet-jmh-test' });
+        showNotifToast(okDesktop ? 'Notification de test envoyée : les alertes restent visibles même fenêtre réduite.' : 'Impossible d\'envoyer la notification de test.', { url: '/notifications' });
+        majNotifUI();
+        return;
+    }
+    if (!('Notification' in window)) {
+        if (window.showToast) { window.showToast('Les notifications ne sont pas prises en charge par ce navigateur.', 'warning'); }
+        majNotifUI();
+        return;
+    }
+    if (Notification.permission === 'granted') {
+        envoyerNotification('Notification de test JMH Orbit.', { tag: 'cabinet-jmh-test' });
+        showNotifToast('Notification de test envoyée.', { url: '/notifications' });
+        majNotifUI();
+        return;
+    }
+    if (Notification.permission === 'denied') {
+        if (window.showToast) { window.showToast('Notifications bloquées. Autorisez-les dans les réglages du site de ce navigateur.', 'warning'); }
+        majNotifUI();
+        return;
+    }
+    var demande;
+    try { demande = Notification.requestPermission(); } catch (e) { demande = null; }
+    if (demande && typeof demande.then === 'function') {
+        demande.then(function(res) {
+            majNotifUI();
+            if (res === 'granted') {
+                envoyerNotification('Notification de test JMH Orbit.', { tag: 'cabinet-jmh-test' });
+                showNotifToast('Notifications autorisées.', { url: '/notifications' });
+            } else if (res === 'denied') {
+                if (window.showToast) { window.showToast('Notifications refusées. Vous pourrez les réactiver dans les réglages du site.', 'warning'); }
+            }
+        }).catch(function() {});
+    } else {
+        setTimeout(majNotifUI, 150);
+    }
 }
 
 // Sons de notification (Web Audio API)
@@ -317,30 +516,24 @@ function pollNotifs() {
             badge.textContent = count > 99 ? '99+' : count;
         }
         if (count > lastNotifCount && count > 0) {
+            var messageNotif = data.last_message || (count + ' nouvelle(s) notification(s)');
             if (localStorage.getItem('soundEnabled') !== 'false') {
                 playNotificationSound();
             }
-            // Toast in-app (style bienvenue / flash)
-            if (window.showToast) {
-                window.showToast('🔔 ' + (data.last_message || count + ' nouvelle(s) notification(s)'), 'info');
-            }
-            // Desktop notification
-            if ('Notification' in window && Notification.permission === 'granted') {
-                try {
-                    var n = new Notification('Cabinet JMH', {
-                        body: data.last_message || count + ' nouvelle(s) notification(s)',
-                        icon: document.body.getAttribute('data-logo-orbit'),
-                        tag: 'cabinet-jmh-notif',
-                        silent: true
-                    });
-                    setTimeout(function() { n.close(); }, 5000);
-                } catch(e) {}
+            showNotifToast(messageNotif);
+            if (notifPcActivee()) {
+                envoyerNotification(messageNotif, { url: '/notifications' });
             }
         }
         lastNotifCount = count;
         localStorage.setItem('notifCount', count);
     }).catch(function() {});
 }
+majNotifUI();
+window.addEventListener('focus', majNotifUI);
+document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) { majNotifUI(); }
+});
 pollNotifs();
 setInterval(pollNotifs, 30000);
 
@@ -649,4 +842,50 @@ function changeNotifSound(value) {
         }
         if (e.key === 'g') { pendingG = true; timer = setTimeout(function () { pendingG = false; }, 1500); }
     });
+})();
+
+/* Fenêtres ancrables (desktop) : boutons « Ancrer » + synchronisation avec les
+   mini-fenêtres Electron (chrono, tâches du jour). */
+(function () {
+    function desktopAvailable() {
+        return !!(window.orbitDesktop && typeof window.orbitDesktop.openWidget === 'function');
+    }
+    window.openOrbitWidget = function (widgetId) {
+        if (!desktopAvailable()) { return false; }
+        try {
+            var res = window.orbitDesktop.openWidget(String(widgetId || ''));
+            if (res && typeof res.then === 'function') { res.catch(function () {}); }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    };
+    function majBoutonsAncrer() {
+        var dispo = desktopAvailable();
+        document.querySelectorAll('[data-orbit-pin-widget]').forEach(function (btn) {
+            btn.hidden = !dispo;
+            btn.classList.toggle('d-none', !dispo);
+        });
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', majBoutonsAncrer);
+    } else {
+        majBoutonsAncrer();
+    }
+    if (window.orbitDesktop && typeof window.orbitDesktop.onWidgetEvent === 'function') {
+        window.orbitDesktop.onWidgetEvent(function (evt) {
+            if (!evt || !evt.widget) { return; }
+            if (evt.widget === 'chrono') {
+                document.dispatchEvent(new CustomEvent('tm:refresh', { detail: evt }));
+            } else if (evt.widget === 'taches') {
+                if (evt.tache_id) {
+                    document.querySelectorAll('[data-tache-id="' + String(evt.tache_id) + '"]').forEach(function (el) {
+                        var row = el.closest('.task-row, .today-item') || el;
+                        if (row && row.parentNode) { row.parentNode.removeChild(row); }
+                    });
+                }
+                document.dispatchEvent(new CustomEvent('orbit:taches:changed', { detail: evt }));
+            }
+        });
+    }
 })();

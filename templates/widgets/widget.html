@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="{{ request.cookies.get('theme') or 'dark' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="{{ 'light' if (request.cookies.get('theme') or 'dark') == 'light' else 'dark' }}">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ widget_title }} · JMH Orbit</title>
+    <link rel="shortcut icon" href="{{ asset('img/app-icons/favicon.ico') }}">
+    <script src="{{ asset('js/orbit-theme.js') }}"></script>
+    <style>html{background:#101010}html[data-theme="light"]{background:#F2F3F5}</style>
+    <link rel="stylesheet" href="{{ asset('vendor/bootstrap-icons/bootstrap-icons.css') }}">
+    <link href="{{ url_for('static', filename='vendor/figtree/fonts/figtree-4.woff2') }}" rel="preload" as="font" type="font/woff2" crossorigin>
+    <link href="{{ asset('vendor/figtree/figtree.css') }}" rel="stylesheet">
+    <link href="{{ asset('css/orbit.css') }}" rel="stylesheet">
+    <link href="{{ asset('css/orbit-widgets.css') }}" rel="stylesheet">
+</head>
+<body class="orbit-widget-page"
+      data-widget="{{ widget }}"
+      data-open-url="{{ open_url }}"
+      data-actif-url="{{ actif_url }}"
+      data-pause-url="{{ pause_url }}"
+      data-terminer-url="{{ terminer_url }}"
+      data-taches-url="{{ taches_url }}"
+      data-statut-url="{{ statut_base }}"
+      data-show-assigne="{{ '1' if current_user.role in ('manager', 'admin') else '0' }}">
+
+    <header class="ow-bar">
+        <div class="ow-bar-title">
+            <img src="{{ asset('img/app-icons/icon-32.png') }}" alt="" class="ow-logo">
+            <span class="ow-title">{{ widget_title }}</span>
+            <span class="ow-badge" id="owBadge" hidden></span>
+        </div>
+        <div class="ow-bar-actions">
+            <button type="button" class="ow-icon-btn" id="owRefresh" title="Actualiser" aria-label="Actualiser">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <button type="button" class="ow-icon-btn ow-desktop-only" id="owPin" title="Toujours au-dessus" aria-label="Ancrer la fenêtre">
+                <i class="bi bi-pin-angle"></i>
+            </button>
+            <button type="button" class="ow-icon-btn ow-desktop-only" id="owClose" title="Fermer" aria-label="Fermer la fenêtre">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </header>
+
+    {% if widget == 'chrono' %}
+    <main class="ow-main ow-main-chrono">
+        <section id="chronoEmpty" class="ow-empty" hidden>
+            <span class="ow-empty-icon"><i class="bi bi-stopwatch"></i></span>
+            <p class="ow-empty-title">Aucun chrono en cours</p>
+            <p class="ow-empty-sub">Démarrez un suivi dans JMH Orbit pour le retrouver ici.</p>
+            <button type="button" class="ow-btn ow-btn-primary" data-open-main="{{ open_url }}">
+                <i class="bi bi-box-arrow-up-right"></i><span>Ouvrir le suivi de temps</span>
+            </button>
+        </section>
+
+        <section id="chronoActive" hidden>
+            <div class="ow-status-row">
+                <span class="ow-status" id="chronoStatus">
+                    <span class="ow-dot"></span><span id="chronoStatusText">En cours</span>
+                </span>
+                <span class="ow-status-meta" id="chronoHeure"></span>
+            </div>
+            <div class="ow-libelle" id="chronoLibelle">—</div>
+            <div class="ow-sub" id="chronoSub"></div>
+            <div class="ow-timer" id="chronoTimer">00:00:00</div>
+            <div class="ow-meta" id="chronoMeta"></div>
+            <div class="ow-actions">
+                <button type="button" class="ow-btn ow-btn-secondary" id="chronoPauseBtn">
+                    <i class="bi bi-pause-fill"></i><span>Pause</span>
+                </button>
+                <button type="button" class="ow-btn ow-btn-primary" id="chronoStopBtn">
+                    <i class="bi bi-stop-fill"></i><span>Arrêter</span>
+                </button>
+            </div>
+            <button type="button" class="ow-link-btn" data-open-main="{{ open_url }}">
+                <i class="bi bi-calendar3-week"></i><span>Ouvrir le suivi de temps</span>
+            </button>
+        </section>
+
+        <div id="chronoError" class="ow-error" role="alert" hidden></div>
+    </main>
+    {% else %}
+    <main class="ow-main ow-main-taches">
+        <div class="ow-progress" id="tachesProgress" hidden>
+            <div class="ow-progress-head">
+                <span id="tachesProgressText"></span>
+                <button type="button" class="ow-refresh-link" id="tachesRefresh" title="Actualiser" aria-label="Actualiser les tâches">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+            <div class="ow-progress-track"><span class="ow-progress-fill" id="tachesProgressFill"></span></div>
+        </div>
+        <div class="ow-task-list" id="tachesList"></div>
+        <div class="ow-empty" id="tachesEmpty" hidden>
+            <span class="ow-empty-icon"><i class="bi bi-check2-circle"></i></span>
+            <p class="ow-empty-title">Aucune tâche pour aujourd'hui</p>
+            <p class="ow-empty-sub">Tout est à jour.</p>
+        </div>
+        <div id="tachesError" class="ow-error" role="alert" hidden></div>
+        <div class="ow-footer">
+            <button type="button" class="ow-link-btn" data-open-main="{{ open_url }}">
+                <i class="bi bi-box-arrow-up-right"></i><span>Ouvrir les tâches du jour</span>
+            </button>
+        </div>
+    </main>
+    {% endif %}
+
+    <script src="{{ asset('js/orbit-widgets.js') }}"></script>
+</body>
+</html>

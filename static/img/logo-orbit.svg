@@ -1,8 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="220" fill="#101214"/>
-  <ellipse cx="512" cy="512" rx="360" ry="150" fill="none" stroke="#67AECA" stroke-width="34" transform="rotate(-24 512 512)"/>
-  <ellipse cx="512" cy="512" rx="360" ry="150" fill="none" stroke="#A8D9EC" stroke-width="20" transform="rotate(24 512 512)" opacity="0.6"/>
-  <circle cx="512" cy="512" r="120" fill="#1F6A88"/>
-  <text x="512" y="562" font-family="Segoe UI, Arial, sans-serif" font-size="104" font-weight="800" fill="#FFFFFF" text-anchor="middle">JMH</text>
-  <circle cx="200" cy="640" r="34" fill="#FFFFFF"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#142C3E"/>
+      <stop offset="0.52" stop-color="#0C1823"/>
+      <stop offset="1" stop-color="#070E15"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#67AECA" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#67AECA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core" x1="0.15" y1="0.1" x2="0.86" y2="0.92">
+      <stop offset="0" stop-color="#2F97BC"/>
+      <stop offset="0.55" stop-color="#1F6A88"/>
+      <stop offset="1" stop-color="#13445B"/>
+    </linearGradient>
+    <linearGradient id="ringA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B6E0F0"/>
+      <stop offset="0.48" stop-color="#67AECA"/>
+      <stop offset="1" stop-color="#2A83A5"/>
+    </linearGradient>
+    <linearGradient id="ringB" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DDF4FC"/>
+      <stop offset="1" stop-color="#67AECA"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="222" fill="none" stroke="#A8D9EC" stroke-opacity="0.14" stroke-width="6"/>
+  
+  <circle cx="512" cy="512" r="430" fill="url(#glow)"/>
+  <circle cx="512" cy="512" r="396" fill="none" stroke="#A8D9EC" stroke-opacity="0.08" stroke-width="6"/>
+  <g transform="rotate(54 512 512)">
+    <ellipse cx="512" cy="512" rx="360" ry="150" fill="none" stroke="url(#ringB)" stroke-width="26" opacity="0.4"/>
+  </g>
+  <g transform="rotate(-24 512 512)">
+    <ellipse cx="512" cy="512" rx="360" ry="150" fill="none" stroke="url(#ringA)" stroke-width="36"/>
+  </g>
+  <circle cx="200" cy="642" r="40" fill="#FFFFFF"/>
+  <circle cx="200" cy="642" r="20" fill="#D9F1FA"/>
+  <circle cx="832" cy="406" r="22" fill="#A8D9EC"/>
+  <circle cx="512" cy="512" r="130" fill="#071018" opacity="0.55"/>
+  <circle cx="512" cy="512" r="120" fill="url(#core)"/>
+  <circle cx="512" cy="512" r="120" fill="none" stroke="#A8D9EC" stroke-opacity="0.58" stroke-width="10"/>
+  <text x="512" y="556" text-anchor="middle" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="102" font-weight="800" letter-spacing="-2" fill="#FFFFFF">JMH</text>
 </svg>

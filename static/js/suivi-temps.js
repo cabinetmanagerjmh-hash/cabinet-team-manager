@@ -1061,6 +1061,7 @@
     });
 
     if (seuilLabel) { seuilLabel.textContent = String(seuilMinutes); }
+    document.addEventListener('tm:refresh', function () { chargerActif(); });
     initialiserSurveillance();
     chargerActif();
 })();
